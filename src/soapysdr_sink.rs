@@ -106,12 +106,19 @@ fn transmit<'a>(
     // Query before obtaining a read window, which itself retains the buffer.
     let finalize_burst = drain.is_some() && src.eof();
     let input = src.read_buf()?;
+    if input.is_empty() && !finalize_burst {
+        // WaitForStream lets the scheduler retire the block on peer closure.
+        // With a drain hook we need another work call on EOF, even if the
+        // stream was empty for the whole session.
+        return Ok(if drain.is_some() {
+            BlockRet::Pending
+        } else {
+            BlockRet::WaitForStream(src, 1)
+        });
+    }
     if let Some(state) = drain.as_mut()
         && let Some(sample) = state.pending
     {
-        if input.is_empty() && !finalize_burst {
-            return Ok(BlockRet::WaitForStream(src, 1));
-        }
         // A one-sample final write cannot partially accept an end marker.
         if tx.send(&[sample], finalize_burst)? == 0 {
             return Ok(BlockRet::Pending);
@@ -121,12 +128,10 @@ fn transmit<'a>(
         return Ok(BlockRet::Again);
     }
     if input.is_empty() {
-        if finalize_burst {
-            // Empty streams have no queued transmission to drain.
-            drain.as_mut().unwrap().finish();
-            return Ok(BlockRet::EOF);
+        if let Some(state) = drain {
+            state.finish();
         }
-        return Ok(BlockRet::WaitForStream(src, 1));
+        return Ok(BlockRet::EOF);
     }
     if let Some(state) = drain.as_mut()
         && input.len() == 1
@@ -434,7 +439,7 @@ mod tests {
             }
             assert!(matches!(
                 transmit(&reader, &mut tx, Some(&mut drain))?,
-                BlockRet::WaitForStream(_, 1)
+                BlockRet::Pending
             ));
             assert_eq!(tx.ends, 0);
         }
@@ -499,11 +504,80 @@ mod tests {
     }
 
     #[test]
+    fn graph_runs_drain_hook_when_writer_closes_while_sink_is_idle() -> Result<()> {
+        use crate::graph::{GraphBuild, GraphBuildExt, GraphRunner};
+        use std::sync::mpsc;
+
+        #[derive(rustradio_macros::Block)]
+        #[rustradio(crate, noeof)]
+        struct TestSink {
+            #[rustradio(in)]
+            src: ReadStream<Complex>,
+            tx: FakeTx,
+            drain: Drain,
+            idle: Option<mpsc::Sender<()>>,
+        }
+        impl BlockEOF for TestSink {
+            fn eof(&mut self) -> bool {
+                self.drain.done
+            }
+        }
+        impl Block for TestSink {
+            fn work(&mut self) -> Result<BlockRet<'_>> {
+                let ret = transmit(&self.src, &mut self.tx, Some(&mut self.drain))?;
+                if matches!(ret, BlockRet::WaitForStream(..) | BlockRet::Pending)
+                    && let Some(idle) = self.idle.take()
+                {
+                    idle.send(()).unwrap();
+                }
+                Ok(ret)
+            }
+        }
+        for send_sample in [false, true] {
+            let (writer, src) = crate::stream::new_stream()?;
+            if send_sample {
+                let mut window = writer.write_buf()?;
+                window.slice()[0] = Complex::new(1.0, 0.0);
+                window.produce(1, &[]);
+            }
+            let mut graph = crate::mtgraph::MTGraph::new();
+            let cancel = graph.cancel_token();
+            let on_eof = cancel.clone();
+            let (idle, waiting) = mpsc::channel();
+            let (mut drain, _) = drain();
+            drain.callback = Some(Box::new(move || on_eof.cancel()));
+            graph.add(TestSink {
+                src,
+                tx: FakeTx {
+                    statuses: [Ok(true)].into(),
+                    ..Default::default()
+                },
+                drain,
+                idle: Some(idle),
+            });
+            std::thread::scope(|scope| -> Result<()> {
+                scope.spawn(move || {
+                    waiting.recv().unwrap();
+                    drop(writer);
+                });
+                graph.run()
+            })?;
+            assert!(cancel.is_canceled());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn empty_stream_completes_without_device_io() -> Result<()> {
         let (writer, reader) = crate::stream::new_stream::<Complex>()?;
-        drop(writer);
         let (mut drain, calls) = drain();
         let mut tx = FakeTx::default();
+        assert!(matches!(
+            transmit(&reader, &mut tx, Some(&mut drain))?,
+            BlockRet::Pending
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        drop(writer);
         assert!(matches!(
             transmit(&reader, &mut tx, Some(&mut drain))?,
             BlockRet::EOF
