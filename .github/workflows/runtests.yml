@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Low dependency build
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v6.1.0
     - uses: dtolnay/rust-toolchain@stable
     - name: Identify toolchains
       id: toolchains
@@ -32,7 +32,7 @@ jobs:
           rustc +nightly --version >> "$RUNNER_TEMP/toolchains"
         fi
         echo "key=$(sha256sum "$RUNNER_TEMP/toolchains" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache@v6.1.0
       with:
         path: |
           ~/.cargo/registry
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Standard tests
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v6.1.0
     - uses: dtolnay/rust-toolchain@stable
     - name: Install Rust nightly
       run: rustup toolchain install nightly --profile minimal
@@ -67,7 +67,7 @@ jobs:
           rustc +nightly --version >> "$RUNNER_TEMP/toolchains"
         fi
         echo "key=$(sha256sum "$RUNNER_TEMP/toolchains" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache@v6.1.0
       with:
         path: |
           ~/.cargo/registry
@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Individual features
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v6.1.0
     - uses: dtolnay/rust-toolchain@stable
     - name: Install Rust nightly
       run: rustup toolchain install nightly --profile minimal
@@ -104,7 +104,7 @@ jobs:
           rustc +nightly --version >> "$RUNNER_TEMP/toolchains"
         fi
         echo "key=$(sha256sum "$RUNNER_TEMP/toolchains" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache@v6.1.0
       with:
         path: |
           ~/.cargo/registry
@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Default, minimal, nightly, and benchmark checks
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v6.1.0
     - uses: dtolnay/rust-toolchain@stable
     - name: Install Rust nightly
       run: rustup toolchain install nightly --profile minimal
@@ -141,7 +141,7 @@ jobs:
           rustc +nightly --version >> "$RUNNER_TEMP/toolchains"
         fi
         echo "key=$(sha256sum "$RUNNER_TEMP/toolchains" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache@v6.1.0
       with:
         path: |
           ~/.cargo/registry
@@ -166,7 +166,7 @@ jobs:
     name: Test minimum supported Rust version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6.1.0
 
       - name: Read MSRV from Cargo.toml
         id: msrv
@@ -181,7 +181,7 @@ jobs:
           MSRV: ${{ steps.msrv.outputs.version }}
         run: rustup toolchain install "$MSRV" --profile minimal
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -203,7 +203,7 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6.1.0
       - uses: dtolnay/rust-toolchain@stable
       - name: Download test fixtures
         env:
