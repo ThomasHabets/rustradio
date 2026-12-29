@@ -204,7 +204,7 @@ mod tests {
         });
         graph.add(sink);
         let (_poke, wake) = async_channel::bounded(1);
-        let mut run = Box::pin(graph.run_async(wake));
+        let mut run = std::pin::pin!(graph.run_async(wake));
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         assert!(matches!(
@@ -225,7 +225,7 @@ mod tests {
         });
         graph.add(source);
         let (_poke, wake) = async_channel::bounded(1);
-        let mut run = Box::pin(graph.run_async(wake));
+        let mut run = std::pin::pin!(graph.run_async(wake));
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         assert!(matches!(
