@@ -882,10 +882,11 @@ port. Stop the example with Ctrl-C.
 
 Applications can call `server.register_graph(&graph)?` after adding all blocks
 and before starting the graph. The unary gRPC `GetGraph` RPC returns that
-snapshot, independently of which streams allow downloads. Blocks using the
-derive macro report their annotated ports. Blocks with a handwritten
-`BlockName` implementation can report ports via `input_stream_ids` and
-`output_stream_ids`.
+snapshot, independently of which streams allow downloads. Each connection
+includes its sample rate when known, and the DOT exporter shows it on the edge.
+Blocks using the derive macro report their annotated ports. Blocks with a
+handwritten `BlockName` implementation can report ports via `input_stream_ids`
+and `output_stream_ids`.
 
 With the IQ observer example running, export its graph and render it with
 Graphviz:

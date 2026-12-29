@@ -475,4 +475,5 @@ message GraphConnection {
   uint64 source = 1; // Index into blocks.
   uint64 target = 2; // Index into blocks.
   string stream_name = 3;
+  optional double sample_rate_hz = 4; // Absent when unknown.
 }

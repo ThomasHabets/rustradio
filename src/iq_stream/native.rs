@@ -88,6 +88,7 @@ impl IqServer {
                     source: connection.source as u64,
                     target: connection.target as u64,
                     stream_name: connection.stream_name,
+                    sample_rate_hz: connection.sample_rate_hz,
                 })
                 .collect(),
         };
@@ -1074,7 +1075,10 @@ mod tests {
 
         let (_input_tx, input) = new_nocopy_stream();
         let (mut decode, packets) = KissDecode::new(input);
-        let busy = decode.busy()?.with_name("graph-test-busy");
+        let busy = decode
+            .busy()?
+            .with_name("graph-test-busy")
+            .with_sample_rate(48000.0)?;
         let busy_name = busy.name();
         let packet_name = packets.name();
         let (tee, busy_a, busy_b) = Tee::new(busy)?;
@@ -1112,6 +1116,7 @@ mod tests {
             [(0, 1), (0, 2), (1, 2), (2, 3), (1, 4)]
         );
         assert_eq!(snapshot.connections[0].stream_name, busy_name);
+        assert_eq!(snapshot.connections[0].sample_rate_hz, Some(48000.0));
         assert_eq!(snapshot.connections[1].stream_name, packet_name);
 
         // Re-register with the optional ports absent.
@@ -1131,6 +1136,7 @@ mod tests {
                 source: 0,
                 target: 1,
                 stream_name: packet_name,
+                sample_rate_hz: None,
             }]
         );
 

@@ -32,7 +32,11 @@ fn write_dot(
     }
     for edge in &graph.connections {
         write!(out, "  b{} -> b{} [label=", edge.source, edge.target)?;
-        write_label(&mut out, &edge.stream_name)?;
+        if let Some(rate) = edge.sample_rate_hz {
+            write_label(&mut out, &format!("{}\n{rate} Hz", edge.stream_name))?;
+        } else {
+            write_label(&mut out, &edge.stream_name)?;
+        }
         writeln!(out, "];")?;
     }
     writeln!(out, "}}")
@@ -86,11 +90,13 @@ mod tests {
                     source: 0,
                     target: 1,
                     stream_name: r"literal \N".into(),
+                    sample_rate_hz: Some(48000.0),
                 },
                 GraphConnection {
                     source: 0,
                     target: 1,
                     stream_name: "second".into(),
+                    sample_rate_hz: None,
                 },
             ],
         };
@@ -102,7 +108,7 @@ mod tests {
   node [shape=box];
   b0 [label="quote \" and newline\n"];
   b1 [label="sink"];
-  b0 -> b1 [label="literal \\N"];
+  b0 -> b1 [label="literal \\N\n48000 Hz"];
   b0 -> b1 [label="second"];
 }
 "#

@@ -26,6 +26,8 @@ pub struct GraphConnection {
     pub target: usize,
     /// Name of the stream.
     pub stream_name: String,
+    /// Sample or message rate, when known.
+    pub sample_rate_hz: Option<f64>,
 }
 
 impl GraphTopology {
@@ -38,19 +40,18 @@ impl GraphTopology {
             producers.extend(block.output_stream_ids().into_iter().map(|id| (id, index)));
             inputs.extend(block.input_stream_ids().into_iter().map(|id| (id, index)));
         }
-        let names: std::collections::HashMap<_, _> = crate::stream_registry::streams()
+        let streams: std::collections::HashMap<_, _> = crate::stream_registry::streams()
             .into_iter()
-            .map(|info| (info.id, info.name()))
+            .map(|info| (info.id, info))
             .collect();
         for (id, target) in inputs {
             if let Some(&source) = producers.get(&id) {
+                let stream = streams.get(&id);
                 topology.connections.push(GraphConnection {
                     source,
                     target,
-                    stream_name: names
-                        .get(&id)
-                        .cloned()
-                        .unwrap_or_else(|| format!("stream-{id}")),
+                    stream_name: stream.map_or_else(|| format!("stream-{id}"), |info| info.name()),
+                    sample_rate_hz: stream.and_then(|info| info.sample_rate_hz),
                 });
             }
         }
