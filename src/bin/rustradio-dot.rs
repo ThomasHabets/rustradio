@@ -23,7 +23,8 @@ fn write_dot(
     mut out: impl Write,
     graph: &rustradio::iq_stream::proto::GetGraphResponse,
 ) -> io::Result<()> {
-    writeln!(out, "digraph {{\n  rankdir=LR;\n  node [shape=box];")?;
+    // What rankdir should we use? Default?
+    writeln!(out, "digraph {{\n  node [shape=box];")?;
     for (id, block) in graph.blocks.iter().enumerate() {
         write!(out, "  b{id} [label=")?;
         write_label(&mut out, block)?;
@@ -98,7 +99,6 @@ mod tests {
         assert_eq!(
             dot,
             br#"digraph {
-  rankdir=LR;
   node [shape=box];
   b0 [label="quote \" and newline\n"];
   b1 [label="sink"];
