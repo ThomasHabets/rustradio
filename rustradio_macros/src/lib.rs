@@ -62,6 +62,20 @@
 ///   accept anything `.into()`-convertable into the given type, not just the
 ///   generated type directly.
 ///
+/// ## Vector stream ports
+///
+/// Blocks with handwritten `work()` can mark vectors of regular or no-copy
+/// streams as `in` or `out`. Derived EOF checks that every input stream has
+/// ended. An empty vector counts as ended. Use `noeof` for other EOF rules.
+///
+/// Generated constructors accept input vectors directly. Mark output vectors
+/// `#[rustradio(out, default)]` to start empty, or use a handwritten constructor.
+/// Output vectors use zero-based indices in automatic names, such as
+/// `auto/MyBlock/dst[0]`. A field's sample rate applies to all its elements.
+/// After attaching outputs, call `init_<field>_metadata()` to initialize them.
+///
+/// The `sync`, `sync_tag`, and `sync_nocopy_tag` modes require scalar ports.
+///
 /// ## Sync blocks
 ///
 /// A block using the `sync` attribute does not implement the standard `work()`

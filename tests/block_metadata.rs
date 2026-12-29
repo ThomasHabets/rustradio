@@ -165,3 +165,73 @@ fn wrapper_initializes_internal_streams() -> Result<()> {
     assert!(internal.iter().all(|s| s.sample_rate_hz == Some(48_000.)));
     Ok(())
 }
+
+#[test]
+fn vector_ports_discover_streams_and_initialize_outputs() -> Result<()> {
+    use rustradio::block::{BlockEOF, BlockName};
+    use rustradio::stream::{NCReadStream, NCWriteStream, ReadStream, WriteStream};
+
+    #[derive(rustradio_macros::Block)]
+    #[rustradio(new)]
+    struct VectorPorts {
+        #[rustradio(in)]
+        samples: std::vec::Vec<ReadStream<u8>>,
+        #[rustradio(in)]
+        control: ReadStream<u8>,
+        #[rustradio(in)]
+        messages: Vec<NCReadStream<String>>,
+        #[rustradio(out, default, sample_rate = "Some(48_000.)")]
+        dst: Vec<WriteStream<u8>>,
+        #[rustradio(out, default)]
+        auxiliary: Option<NCWriteStream<String>>,
+        #[rustradio(out, default, sample_rate = "Some(20.)")]
+        message_dst: Vec<NCWriteStream<String>>,
+    }
+
+    let (sample_tx, sample) = new_stream::<u8>()?;
+    let (other_sample_tx, other_sample) = new_stream::<u8>()?;
+    let (control_tx, control) = new_stream::<u8>()?;
+    let (message_tx, message) = new_nocopy_stream::<String>();
+    let input_ids = vec![sample.id(), other_sample.id(), control.id(), message.id()];
+    let mut block = VectorPorts::new(vec![sample, other_sample], control, vec![message]);
+    assert_eq!(block.input_stream_ids(), input_ids);
+    assert!(block.output_stream_ids().is_empty());
+    drop(sample_tx);
+    drop(control_tx);
+    assert!(!block.eof());
+    drop(message_tx);
+    assert!(!block.eof());
+    drop(other_sample_tx);
+    assert!(block.eof());
+
+    let (empty_tx, empty_control) = new_stream::<u8>()?;
+    drop(empty_tx);
+    let mut empty = VectorPorts::new(vec![], empty_control, vec![]);
+    assert!(empty.eof());
+    assert_eq!(empty.input_stream_ids(), vec![empty.control.id()]);
+
+    let (first, first_read) = new_stream::<u8>()?;
+    let (second, second_read) = new_stream::<u8>()?;
+    let (auxiliary, auxiliary_read) = new_nocopy_stream::<String>();
+    let (output, output_read) = new_nocopy_stream::<String>();
+    block.dst = vec![first, second];
+    block.auxiliary = Some(auxiliary);
+    block.message_dst = vec![output];
+    let block = block.with_output_metadata();
+    assert_eq!(
+        block.output_stream_ids(),
+        vec![
+            first_read.id(),
+            second_read.id(),
+            auxiliary_read.id(),
+            output_read.id()
+        ]
+    );
+    assert_eq!(first_read.name(), "auto/VectorPorts/dst[0]");
+    assert_eq!(second_read.name(), "auto/VectorPorts/dst[1]");
+    assert_eq!(first_read.sample_rate(), Some(48_000.));
+    assert_eq!(second_read.sample_rate(), Some(48_000.));
+    assert_eq!(output_read.name(), "auto/VectorPorts/message_dst[0]");
+    assert_eq!(output_read.sample_rate(), Some(20.));
+    Ok(())
+}

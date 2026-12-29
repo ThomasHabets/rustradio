@@ -151,6 +151,29 @@ fn merge_where_clauses(
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum StreamField {
+    Scalar,
+    Optional,
+    Vector,
+}
+
+impl StreamField {
+    fn of(field: &syn::Field) -> Self {
+        if let syn::Type::Path(ty) = &field.ty
+            && let Some(segment) = ty.path.segments.last()
+        {
+            if segment.ident == "Option" {
+                return Self::Optional;
+            }
+            if segment.ident == "Vec" {
+                return Self::Vector;
+            }
+        }
+        Self::Scalar
+    }
+}
+
 struct Parsed<'a> {
     name: &'a syn::Ident,
     attrs: StructAttrs,
@@ -618,15 +641,16 @@ impl<'a> Parsed<'a> {
             let method = syn::Ident::new(method, name.span());
             let ids = fields.iter().map(|field| {
                 let id = field.ident.as_ref().unwrap();
-                if matches!(&field.ty, syn::Type::Path(p) if p.path.segments.last().unwrap().ident == "Option") {
-                    quote! { self.#id.as_ref().map(|stream| stream.id()) }
-                } else {
-                    quote! { Some(self.#id.id()) }
+                match StreamField::of(field) {
+                    StreamField::Scalar => quote! { ::std::iter::once(self.#id.id()) },
+                    StreamField::Optional | StreamField::Vector => {
+                        quote! { self.#id.iter().map(|stream| stream.id()) }
+                    }
                 }
             });
             quote! {
                 fn #method(&self) -> Vec<usize> {
-                    [#(#ids),*].into_iter().flatten().collect()
+                    ::std::iter::empty()#(.chain(#ids))*.collect()
                 }
             }
         };
@@ -658,8 +682,7 @@ impl<'a> Parsed<'a> {
         let path = self.attrs.path();
         let (impl_generics, ty_generics, _) = &self.generics;
         let where_clause = &self.struct_where;
-        let in_names = self.in_names();
-        if in_names.is_empty() {
+        if self.inputs.is_empty() {
             // TODO: should we really generate this eof() just because there are no
             // inputs?
             return Some(quote! {
@@ -670,10 +693,18 @@ impl<'a> Parsed<'a> {
                  }
             });
         }
+        let checks = self.inputs.iter().map(|field| {
+            let id = field.ident.as_ref().unwrap();
+            if StreamField::of(field) == StreamField::Vector {
+                quote! { self.#id.iter().all(|stream| stream.eof()) }
+            } else {
+                quote! { self.#id.eof() }
+            }
+        });
         Some(quote! {
              impl #impl_generics #path::block::BlockEOF for #name #ty_generics #where_clause {
                 fn eof(&mut self) -> bool {
-                    #(self.#in_names.eof())&&*
+                    #(#checks)&&*
                 }
              }
         })
@@ -715,9 +746,25 @@ impl<'a> Parsed<'a> {
                     }).expect("output metadata attribute");
                 }
             }
-            let optional = matches!(&field.ty, syn::Type::Path(p) if p.path.segments.last().unwrap().ident == "Option");
-            let body = if optional { quote! { if let Some(output) = &self.#id { output.initialize_block_output(block_name, #label, #rate); } } }
-            else { quote! { self.#id.initialize_block_output(block_name, #label, #rate); } };
+            let body = match StreamField::of(field) {
+                StreamField::Scalar => quote! {
+                    self.#id.initialize_block_output(block_name, #label, #rate);
+                },
+                StreamField::Optional => quote! {
+                    if let Some(output) = &self.#id {
+                        output.initialize_block_output(block_name, #label, #rate);
+                    }
+                },
+                StreamField::Vector => quote! {
+                    if !self.#id.is_empty() {
+                        let rate = #rate;
+                        for (index, output) in self.#id.iter().enumerate() {
+                            let name = ::std::format!("{}[{}]", #label, index);
+                            output.initialize_block_output(block_name, &name, rate);
+                        }
+                    }
+                },
+            };
             quote! { #[allow(dead_code)] fn #method(&self) { let block_name = #path::block::BlockName::block_name(self); #body } }
         });
         let methods = self
@@ -764,6 +811,31 @@ impl<'a> Parsed<'a> {
 pub fn derive_block(input: TokenStream) -> TokenStream {
     let input = syn::parse2::<syn::DeriveInput>(input).unwrap();
     let p = Parsed::parse(&input).unwrap();
+    if p.attrs.sync != SyncBlock::General
+        && let Some(field) = p
+            .inputs
+            .iter()
+            .chain(&p.outputs)
+            .find(|field| StreamField::of(field) == StreamField::Vector)
+    {
+        return syn::Error::new_spanned(
+            &field.ty,
+            "vector stream fields require a handwritten work() implementation without sync, sync_tag, or sync_nocopy_tag",
+        )
+        .into_compile_error();
+    }
+    if p.attrs.generate_new
+        && let Some(field) = p.outputs.iter().find(|field| {
+            StreamField::of(field) == StreamField::Vector
+                && !has_attr(&field.attrs, "default", FIELD_ATTRS)
+        })
+    {
+        return syn::Error::new_spanned(
+            &field.ty,
+            "vector outputs require #[rustradio(out, default)] or a handwritten constructor",
+        )
+        .into_compile_error();
+    }
     // Sanity check.
     match p.attrs.sync {
         SyncBlock::Value | SyncBlock::Tag | SyncBlock::NoCopyTag => {
@@ -862,10 +934,10 @@ mod tests {
                     self.custom_name()
                 }
                 fn input_stream_ids(&self) -> Vec<usize> {
-                    [Some(self.src.id())].into_iter().flatten().collect()
+                    ::std::iter::empty().chain(::std::iter::once(self.src.id())).collect()
                 }
                 fn output_stream_ids(&self) -> Vec<usize> {
-                    [Some(self.dst.id())].into_iter().flatten().collect()
+                    ::std::iter::empty().chain(::std::iter::once(self.dst.id())).collect()
                 }
             }
             impl MyBlock {
@@ -915,6 +987,43 @@ mod tests {
             // The default annotation must not remove an input from EOF logic.
             assert!(expansion.contains("self . auxiliary . eof ()"));
         }
+    }
+
+    #[test]
+    fn rejects_vector_ports_in_generated_work() {
+        for mode in ["sync", "sync_tag", "sync_nocopy_tag"] {
+            let mode = syn::Ident::new(mode, proc_macro2::Span::call_site());
+            let expansion = derive_block(quote! {
+                #[rustradio(#mode)]
+                struct MyBlock {
+                    #[rustradio(in)]
+                    src: Vec<ReadStream<u8>>,
+                    #[rustradio(out)]
+                    dst: WriteStream<u8>,
+                }
+            });
+            assert!(
+                expansion
+                    .to_string()
+                    .contains("vector stream fields require a handwritten work()")
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_vector_outputs_without_constructor_default() {
+        let expansion = derive_block(quote! {
+            #[rustradio(new)]
+            struct MyBlock {
+                #[rustradio(out)]
+                dst: Vec<NCWriteStream<u8>>,
+            }
+        });
+        assert!(
+            expansion
+                .to_string()
+                .contains("vector outputs require #[rustradio(out, default)]")
+        );
     }
 
     #[test]

@@ -35,6 +35,7 @@ use crate::{Result, Sample};
 #[derive(rustradio_macros::Block)]
 #[rustradio(crate, noeof, bound = "T: Sample")]
 pub struct ToText<T> {
+    #[rustradio(in)]
     srcs: Vec<ReadStream<T>>,
     #[rustradio(out)]
     dst: WriteStream<u8>,
@@ -111,6 +112,28 @@ impl<T: Sample + std::fmt::Debug> Block for ToText<T> {
 mod tests {
     use super::*;
     use crate::block::Block;
+
+    #[test]
+    fn reports_each_input_in_graph_topology() -> Result<()> {
+        use crate::blocks::ConstantSource;
+        use crate::graph::{Graph, GraphBuild, GraphBuildExt};
+
+        let (first, first_out) = ConstantSource::new(1u8)?;
+        let (second, second_out) = ConstantSource::new(2u8)?;
+        let (text, _output) = ToText::new(vec![first_out, second_out])?;
+        let mut graph = Graph::new();
+        graph.add(first);
+        graph.add(second);
+        graph.add(text);
+        let topology = graph.topology().unwrap();
+        let connections: Vec<_> = topology
+            .connections
+            .iter()
+            .map(|edge| (edge.source, edge.target))
+            .collect();
+        assert_eq!(connections, [(0, 2), (1, 2)]);
+        Ok(())
+    }
 
     #[test]
     fn eof_when_one_input_closes() -> crate::Result<()> {
