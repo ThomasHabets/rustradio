@@ -27,7 +27,7 @@ mod rpc;
 mod sink;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::IqServer;
+pub use native::{IqServer, get_graph};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sink::{IqStreamSink, IqStreamSinkBuilder, IqStreamStringSink, IqStreamStringSinkBuilder};
 pub use source::{

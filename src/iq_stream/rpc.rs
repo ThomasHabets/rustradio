@@ -223,6 +223,26 @@ where
                 Ok(grpc.unary(ListService(server), req).await)
             });
         }
+        if req.uri().path() == GRAPH_PATH {
+            struct GraphService(super::IqServer);
+            impl tonic::server::UnaryService<proto::GetGraphRequest> for GraphService {
+                type Response = proto::GetGraphResponse;
+                type Future = BoxFuture<Response<Self::Response>, Status>;
+                fn call(&mut self, _: Request<proto::GetGraphRequest>) -> Self::Future {
+                    let graph = self.0.graph();
+                    Box::pin(async move { graph.map(Response::new) })
+                }
+            }
+            return Box::pin(async move {
+                let mut grpc = tonic::server::Grpc::new(CatalogCodec::<
+                    proto::GetGraphResponse,
+                    proto::GetGraphRequest,
+                >::default())
+                .max_decoding_message_size(MAX_CONTROL)
+                .max_encoding_message_size(MAX_ENVELOPE);
+                Ok(grpc.unary(GraphService(server), req).await)
+            });
+        }
         if req.uri().path() != RPC_PATH {
             return Box::pin(async {
                 Ok(http::Response::builder()
@@ -249,6 +269,49 @@ impl tonic::server::NamedService for RpcServer {
 }
 
 pub(super) const LIST_PATH: &str = "/rustradio.iq.v1.IqStreaming/ListStreams";
+
+const GRAPH_PATH: &str = "/rustradio.iq.v1.IqStreaming/GetGraph";
+
+pub(super) async fn get_graph(
+    channel: tonic::transport::Channel,
+) -> Result<proto::GetGraphResponse, Status> {
+    let mut grpc = tonic::client::Grpc::new(channel)
+        .max_decoding_message_size(MAX_ENVELOPE)
+        .max_encoding_message_size(MAX_CONTROL);
+    grpc.ready()
+        .await
+        .map_err(|e| Status::unavailable(e.to_string()))?;
+    let response = grpc
+        .unary(
+            Request::new(proto::GetGraphRequest {}),
+            http::uri::PathAndQuery::from_static(GRAPH_PATH),
+            CatalogCodec::<proto::GetGraphRequest, proto::GetGraphResponse>::default(),
+        )
+        .await?;
+    Ok(response.into_inner())
+}
+
+impl CatalogMessage for proto::GetGraphRequest {
+    const SCHEMA: usize = super::wire_schema::GET_GRAPH_REQUEST;
+}
+
+impl CatalogMessage for proto::GetGraphResponse {
+    const SCHEMA: usize = super::wire_schema::GET_GRAPH_RESPONSE;
+
+    fn validate(&self) -> Result<(), Status> {
+        let block_count = self.blocks.len() as u64;
+        if self
+            .connections
+            .iter()
+            .any(|edge| edge.source >= block_count || edge.target >= block_count)
+        {
+            return Err(Status::invalid_argument(
+                "graph connection refers to an unknown block",
+            ));
+        }
+        Ok(())
+    }
+}
 
 pub(super) trait CatalogMessage: Message + Default {
     const SCHEMA: usize;
@@ -310,9 +373,10 @@ impl<T: CatalogMessage> tonic::codec::Decoder for CatalogDecoder<T> {
             return Err(Status::resource_exhausted("IQ catalog byte limit"));
         }
         let bytes = src.copy_to_bytes(src.remaining());
-        super::wire::decode_catalog::<T>(&bytes, T::SCHEMA)
-            .map(Some)
-            .map_err(|e| Status::invalid_argument(e.to_string()))
+        let item = super::wire::decode_catalog::<T>(&bytes, T::SCHEMA)
+            .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        item.validate()?;
+        Ok(Some(item))
     }
 }
 

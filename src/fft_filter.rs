@@ -441,7 +441,6 @@ impl<T: Engine> FftFilterFloat<T> {
     ///
     /// Use `new()` if to make your application code engine agnostic.
     pub fn new_engine(src: ReadStream<Float>, engine: T) -> Result<(Self, ReadStream<Float>)> {
-        use crate::stream::StreamWait;
         let (inner_in, r) = crate::stream::new_stream()?;
         assert_eq!(inner_in.id(), r.id(), "{}", inner_in.id() - r.id());
         let (complex, inner_out) = FftFilter::new_engine(r, engine)?;
@@ -497,19 +496,16 @@ impl<T: Engine> Block for FftFilterFloat<T> {
         // Replace the inner stream wait with an outer stream wait.
 
         Ok(match ret {
-            BlockRet::WaitForStream(stream, need) => {
-                use crate::stream::StreamWait;
-                match stream.id() {
-                    v if v == self.inner_in.id() => BlockRet::WaitForStream(&self.src, need),
-                    v if v == self.inner_out.id() => BlockRet::WaitForStream(&self.dst, need),
-                    other => panic!(
-                        "FftFilter WaitForStream({}) is neither in ({}) nor out ({})",
-                        other,
-                        self.inner_in.id(),
-                        self.inner_out.id()
-                    ),
-                }
-            }
+            BlockRet::WaitForStream(stream, need) => match stream.id() {
+                v if v == self.inner_in.id() => BlockRet::WaitForStream(&self.src, need),
+                v if v == self.inner_out.id() => BlockRet::WaitForStream(&self.dst, need),
+                other => panic!(
+                    "FftFilter WaitForStream({}) is neither in ({}) nor out ({})",
+                    other,
+                    self.inner_in.id(),
+                    self.inner_out.id()
+                ),
+            },
             other => other,
         })
     }
@@ -685,7 +681,7 @@ mod tests {
 
     #[test]
     fn batched_rounds_preserve_partial_input_and_tags() -> Result<()> {
-        use crate::stream::{StreamWait, new_stream};
+        use crate::stream::new_stream;
         let samples: Vec<_> = (0..20)
             .map(|i| Complex::new(i as Float - 7.0, i as Float * 0.25))
             .collect();
@@ -747,7 +743,7 @@ mod tests {
 
     #[test]
     fn batched_rounds_respect_output_backpressure() -> Result<()> {
-        use crate::stream::{StreamWait, new_stream};
+        use crate::stream::new_stream;
         let samples: Vec<_> = (0..17).map(|i| Complex::new(i as Float, 0.0)).collect();
         let (writer, reader) = new_stream()?;
         let input_id = reader.id();

@@ -24,6 +24,7 @@ service IqStreaming {
   rpc Stream(stream ClientMessage) returns (stream ServerMessage);
   // Discover explicitly registered IQ download streams.
   rpc ListStreams(ListStreamsRequest) returns (ListStreamsResponse);
+  rpc GetGraph(GetGraphRequest) returns (GetGraphResponse);
 }
 
 // The first client message must be Open. Other messages depend on direction.
@@ -461,4 +462,17 @@ message StreamInfo {
   optional double sample_rate_hz = 3; // Absent when unknown.
   bool ended = 4;
   Encoding encoding = 5;      // Sample or message format accepted by Open.
+}
+
+message GetGraphRequest {}
+
+message GetGraphResponse {
+  repeated string blocks = 1; // Block names indexed by instance in this snapshot.
+  repeated GraphConnection connections = 2;
+}
+
+message GraphConnection {
+  uint64 source = 1; // Index into blocks.
+  uint64 target = 2; // Index into blocks.
+  string stream_name = 3;
 }

@@ -268,7 +268,7 @@ pub trait StreamWait {
 #[async_trait]
 impl<T: Copy + Sync + Send + 'static> StreamWait for ReadStream<T> {
     fn id(&self) -> usize {
-        self.circ.id()
+        self.id()
     }
     fn wait_capacity(&self) -> Option<usize> {
         Some(self.capacity())
@@ -288,7 +288,7 @@ impl<T: Copy + Sync + Send + 'static> StreamWait for ReadStream<T> {
 #[async_trait]
 impl<T: Copy + Send + Sync> StreamWait for WriteStream<T> {
     fn id(&self) -> usize {
-        self.circ.id()
+        self.id()
     }
     fn wait_capacity(&self) -> Option<usize> {
         Some(self.capacity())
@@ -552,7 +552,7 @@ pub struct NCReadStream<T> {
 #[async_trait]
 impl<T: Send> StreamWait for NCReadStream<T> {
     fn id(&self) -> usize {
-        self.id
+        self.id()
     }
     fn wait(&self, need: usize) -> WaitOutcome {
         let (s, _) = self
@@ -605,7 +605,7 @@ impl<T: Send> StreamWait for NCReadStream<T> {
 #[async_trait]
 impl<T: Send> StreamWait for NCWriteStream<T> {
     fn id(&self) -> usize {
-        self.id
+        self.id()
     }
     fn wait_capacity(&self) -> Option<usize> {
         Some(self.inner.capacity)
@@ -855,8 +855,14 @@ impl<T> Drop for NCWriteStream<T> {
 pub use crate::stream_registry::{StreamInfo, streams};
 
 macro_rules! stream_metadata {
-    ($stream:ident, $field:ident) => {
+    ($stream:ident, $field:ident, $this:ident, $id:expr) => {
         impl<T> $stream<T> {
+            /// ID shared by both endpoints of the stream.
+            #[must_use]
+            pub fn id(&$this) -> usize {
+                $id
+            }
+
             #[doc(hidden)]
             pub fn initialize_block_output(&self, block: &str, output: &str, rate: Option<f64>) {
                 let metadata = self.$field.metadata();
@@ -901,10 +907,10 @@ macro_rules! stream_metadata {
         }
     };
 }
-stream_metadata!(ReadStream, circ);
-stream_metadata!(WriteStream, circ);
-stream_metadata!(NCReadStream, inner);
-stream_metadata!(NCWriteStream, inner);
+stream_metadata!(ReadStream, circ, self, self.circ.id());
+stream_metadata!(WriteStream, circ, self, self.circ.id());
+stream_metadata!(NCReadStream, inner, self, self.id);
+stream_metadata!(NCWriteStream, inner, self, self.id);
 
 impl<T> NCInner<T> {
     fn metadata(&self) -> &crate::stream_metadata::Metadata {

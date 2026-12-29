@@ -98,6 +98,16 @@ pub trait BlockName {
     /// Not name of *instance* of block. But it may include the type. E.g.
     /// `FileSource<Float>`.
     fn block_name(&self) -> &str;
+
+    /// IDs of the streams this block reads, including connected optional inputs.
+    fn input_stream_ids(&self) -> Vec<usize> {
+        Vec::new()
+    }
+
+    /// IDs of the streams this block writes, including connected optional outputs.
+    fn output_stream_ids(&self) -> Vec<usize> {
+        Vec::new()
+    }
 }
 
 /// Enable asking if a block is done, and will never return any more data.

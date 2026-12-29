@@ -610,6 +610,28 @@ impl<'a> Parsed<'a> {
     fn expand_blockname(&self) -> TokenStream {
         let name = self.name;
         let name_str = name.to_string();
+        let path = self.attrs.path();
+        let stream_ids = |method: &str, fields: &[&syn::Field]| {
+            if fields.is_empty() {
+                return TokenStream::new();
+            }
+            let method = syn::Ident::new(method, name.span());
+            let ids = fields.iter().map(|field| {
+                let id = field.ident.as_ref().unwrap();
+                if matches!(&field.ty, syn::Type::Path(p) if p.path.segments.last().unwrap().ident == "Option") {
+                    quote! { self.#id.as_ref().map(|stream| stream.id()) }
+                } else {
+                    quote! { Some(self.#id.id()) }
+                }
+            });
+            quote! {
+                fn #method(&self) -> Vec<usize> {
+                    [#(#ids),*].into_iter().flatten().collect()
+                }
+            }
+        };
+        let inputs = stream_ids("input_stream_ids", &self.inputs);
+        let outputs = stream_ids("output_stream_ids", &self.outputs);
         let nameval = if self.attrs.custom_name {
             quote! { self.custom_name() }
         } else {
@@ -617,12 +639,13 @@ impl<'a> Parsed<'a> {
         };
         let (impl_generics, ty_generics, _) = &self.generics;
         let struct_where = &self.struct_where;
-        let path = self.attrs.path();
         quote! {
             impl #impl_generics #path::block::BlockName for #name #ty_generics #struct_where {
                 fn block_name(&self) -> &str {
                     #nameval
                 }
+                #inputs
+                #outputs
             }
         }
     }
@@ -837,6 +860,12 @@ mod tests {
             impl crate::block::BlockName for MyBlock {
                 fn block_name(&self) -> &str {
                     self.custom_name()
+                }
+                fn input_stream_ids(&self) -> Vec<usize> {
+                    [Some(self.src.id())].into_iter().flatten().collect()
+                }
+                fn output_stream_ids(&self) -> Vec<usize> {
+                    [Some(self.dst.id())].into_iter().flatten().collect()
                 }
             }
             impl MyBlock {

@@ -877,3 +877,20 @@ Open `http://127.0.0.1:50051/iq/v1/streams` for the catalog. Downloads use the s
 gRPC and WebSocket endpoints as registered sinks, with `ALLOW_GAPS`. Pass a
 listen address as the example's first argument to choose another interface or
 port. Stop the example with Ctrl-C.
+
+### Export the graph to Graphviz
+
+Applications can call `server.register_graph(&graph)?` after adding all blocks
+and before starting the graph. The unary gRPC `GetGraph` RPC returns that
+snapshot, independently of which streams allow downloads. Blocks using the
+derive macro report their annotated ports. Blocks with a handwritten
+`BlockName` implementation can report ports via `input_stream_ids` and
+`output_stream_ids`.
+
+With the IQ observer example running, export its graph and render it with
+Graphviz:
+
+```sh
+cargo run --features unstable --bin rustradio-dot -- http://127.0.0.1:50051 > graph.dot
+dot -Tsvg graph.dot -o graph.svg
+```

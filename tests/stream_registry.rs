@@ -1,6 +1,6 @@
 //! Process-wide discovery must not retain stream storage or change primary EOF.
 use rustradio::Result;
-use rustradio::stream::{StreamInfo, StreamWait, new_nocopy_stream, new_stream, streams};
+use rustradio::stream::{StreamInfo, new_nocopy_stream, new_stream, streams};
 
 fn info(name: &str) -> StreamInfo {
     streams().into_iter().find(|s| s.name() == name).unwrap()

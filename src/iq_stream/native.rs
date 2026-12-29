@@ -32,6 +32,7 @@ pub struct IqServer {
     automatic: Arc<AtomicU8>,
     stopped: Arc<AtomicBool>,
     observed: Arc<Mutex<HashMap<usize, ObservedResource>>>,
+    graph: Arc<Mutex<Option<proto::GetGraphResponse>>>,
 }
 #[repr(u8)]
 enum AutomaticStreams {
@@ -66,6 +67,40 @@ impl IqServer {
     pub fn register_named_streams(&self) {
         self.automatic
             .store(AutomaticStreams::Named as u8, Ordering::Release);
+    }
+
+    /// Publish a snapshot of the graph's blocks and connections over gRPC.
+    /// Call after adding the blocks and before starting the graph. A successful
+    /// registration replaces the previous snapshot.
+    pub fn register_graph(
+        &self,
+        graph: &(impl crate::graph::GraphBuild + ?Sized),
+    ) -> crate::Result<()> {
+        let topology = graph
+            .topology()
+            .ok_or_else(|| err("graph does not expose topology"))?;
+        let snapshot = proto::GetGraphResponse {
+            blocks: topology.blocks,
+            connections: topology
+                .connections
+                .into_iter()
+                .map(|connection| proto::GraphConnection {
+                    source: connection.source as u64,
+                    target: connection.target as u64,
+                    stream_name: connection.stream_name,
+                })
+                .collect(),
+        };
+        *self.graph.lock().unwrap_or_else(|p| p.into_inner()) = Some(snapshot);
+        Ok(())
+    }
+
+    pub(super) fn graph(&self) -> Result<proto::GetGraphResponse, Status> {
+        self.graph
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .ok_or_else(|| Status::failed_precondition("no graph registered"))
     }
 
     /// Discover registered sinks and, when enabled, supported live process streams.
@@ -902,6 +937,30 @@ pub(super) fn connect_source_sync<B: Send + 'static, O: Send + 'static>(
     ready_rx.recv().map_err(|e| err(e.to_string()))?
 }
 
+/// Fetch the graph topology published by a native IQ server over gRPC.
+///
+/// The endpoint must be an absolute HTTP or HTTPS URL.
+pub async fn get_graph(uri: &str) -> crate::Result<proto::GetGraphResponse> {
+    let channel = iq_endpoint(uri)?
+        .connect()
+        .await
+        .map_err(|e| err(format!("connecting to IQ server at {uri}: {e}")))?;
+    super::rpc::get_graph(channel)
+        .await
+        .map_err(|e| err(format!("getting graph from {uri}: {e}")))
+}
+
+fn iq_endpoint(uri: &str) -> crate::Result<tonic::transport::Endpoint> {
+    let endpoint = source_endpoint(uri)?;
+    if endpoint.uri().scheme_str() == Some("https") {
+        endpoint
+            .tls_config(tonic::transport::ClientTlsConfig::new().with_native_roots())
+            .map_err(|e| err(e.to_string()))
+    } else {
+        Ok(endpoint)
+    }
+}
+
 fn source_endpoint(uri: &str) -> crate::Result<tonic::transport::Endpoint> {
     let invalid = || {
         err(format!(
@@ -926,14 +985,7 @@ async fn start_source_connection<B, O>(
         &StreamOptions,
     ) -> crate::Result<(B, O, SourceHandle, super::SourceTransport)>,
 ) -> crate::Result<((B, O, SourceHandle), tokio::task::JoinHandle<()>)> {
-    let endpoint = source_endpoint(&uri)?;
-    let endpoint = if endpoint.uri().scheme_str() == Some("https") {
-        endpoint
-            .tls_config(tonic::transport::ClientTlsConfig::new().with_native_roots())
-            .map_err(|e| err(e.to_string()))?
-    } else {
-        endpoint
-    };
+    let endpoint = iq_endpoint(&uri)?;
     let channel = endpoint.connect().await.map_err(|e| err(e.to_string()))?;
     let (tx, rx) = mpsc::channel(1);
     tx.send(open).await.map_err(|e| err(e.to_string()))?;
@@ -995,6 +1047,97 @@ mod tests {
     use super::*;
     use crate::block::{Block, BlockRet};
     use crate::stream::{Tag, TagValue, new_stream};
+
+    #[tokio::test]
+    async fn get_graph_roundtrip() -> crate::Result<()> {
+        use crate::blocks::{KissDecode, KissEncode, NCNullSink, NullSink, Tee};
+        use crate::graph::{Graph, GraphBuildExt};
+        use crate::stream::new_nocopy_stream;
+
+        let server = IqServer::new();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let uri = format!("http://{}", listener.local_addr()?);
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let serving = {
+            let server = server.clone();
+            tokio::spawn(async move {
+                server
+                    .serve(listener, async {
+                        let _ = stopped.await;
+                    })
+                    .await
+            })
+        };
+
+        let error = get_graph(&uri).await.unwrap_err();
+        assert!(error.to_string().contains("no graph registered"));
+
+        let (_input_tx, input) = new_nocopy_stream();
+        let (mut decode, packets) = KissDecode::new(input);
+        let busy = decode.busy()?.with_name("graph-test-busy");
+        let busy_name = busy.name();
+        let packet_name = packets.name();
+        let (tee, busy_a, busy_b) = Tee::new(busy)?;
+        let (encode, encoded) = KissEncode::new(packets);
+        let encode = encode.with_busy(busy_a);
+        let (_unused_tx, unused) = new_stream::<u8>()?;
+        let mut graph = Graph::new();
+        graph.add(decode);
+        graph.add(tee);
+        graph.add(encode);
+        graph.add(NCNullSink::new(encoded));
+        graph.add(NullSink::new(busy_b));
+        graph.add(NullSink::new(unused));
+        server.register_graph(&graph)?;
+        assert!(server.streams().is_empty());
+
+        let snapshot = get_graph(&uri).await?;
+        assert_eq!(
+            snapshot.blocks,
+            [
+                "KissDecode",
+                "Tee",
+                "KissEncode",
+                "NCNullSink",
+                "NullSink",
+                "NullSink"
+            ]
+        );
+        assert_eq!(
+            snapshot
+                .connections
+                .iter()
+                .map(|edge| (edge.source, edge.target))
+                .collect::<Vec<_>>(),
+            [(0, 1), (0, 2), (1, 2), (2, 3), (1, 4)]
+        );
+        assert_eq!(snapshot.connections[0].stream_name, busy_name);
+        assert_eq!(snapshot.connections[1].stream_name, packet_name);
+
+        // Re-register with the optional ports absent.
+        let (_input_tx, input) = new_nocopy_stream();
+        let (decode, packets) = KissDecode::new(input);
+        let packet_name = packets.name();
+        let (encode, _encoded) = KissEncode::new(packets);
+        let mut graph = Graph::new();
+        graph.add(decode);
+        graph.add(encode);
+        server.register_graph(&graph)?;
+        let snapshot = get_graph(&uri).await?;
+        assert_eq!(snapshot.blocks, ["KissDecode", "KissEncode"]);
+        assert_eq!(
+            snapshot.connections,
+            [proto::GraphConnection {
+                source: 0,
+                target: 1,
+                stream_name: packet_name,
+            }]
+        );
+
+        let _ = stop.send(());
+        serving.await.expect("server task")?;
+        Ok(())
+    }
 
     #[test]
     fn connect_roundtrip() -> crate::Result<()> {

@@ -371,6 +371,27 @@ pub struct StreamInfo {
     pub encoding: Option<Encoding>,
 }
 
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetGraphRequest {}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetGraphResponse {
+    #[prost(string, repeated, tag = "1")]
+    pub blocks: Vec<String>,
+    #[prost(message, repeated, tag = "2")]
+    pub connections: Vec<GraphConnection>,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GraphConnection {
+    #[prost(uint64, tag = "1")]
+    pub source: u64,
+    #[prost(uint64, tag = "2")]
+    pub target: u64,
+    #[prost(string, tag = "3")]
+    pub stream_name: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum LossPolicy {

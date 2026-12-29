@@ -54,6 +54,10 @@ default-features = false
 features = ["system"]
 optional = true
 
+[[bin]]
+name = "rustradio-dot"
+required-features = ["unstable"]
+
 [dev-dependencies]
 rand = "0.10.3"
 anyhow = "1.0"

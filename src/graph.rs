@@ -8,6 +8,56 @@ use log::{info, trace};
 use crate::block::{Block, BlockRet};
 use crate::sys::{Instant, get_cpu_time, sleep};
 
+/// Snapshot of the blocks and connected streams in a graph.
+#[derive(Debug, Default)]
+pub struct GraphTopology {
+    /// Block names in insertion order. A block's index identifies its instance.
+    pub blocks: Vec<String>,
+    /// Directed connections between blocks.
+    pub connections: Vec<GraphConnection>,
+}
+
+/// A stream joining two blocks in a graph.
+#[derive(Debug)]
+pub struct GraphConnection {
+    /// Index of the block writing the stream.
+    pub source: usize,
+    /// Index of the block reading the stream.
+    pub target: usize,
+    /// Name of the stream.
+    pub stream_name: String,
+}
+
+impl GraphTopology {
+    pub(crate) fn from_blocks<'a>(blocks: impl Iterator<Item = &'a dyn Block>) -> Self {
+        let mut topology = Self::default();
+        let mut producers = std::collections::HashMap::new();
+        let mut inputs = Vec::new();
+        for (index, block) in blocks.enumerate() {
+            topology.blocks.push(block.block_name().to_owned());
+            producers.extend(block.output_stream_ids().into_iter().map(|id| (id, index)));
+            inputs.extend(block.input_stream_ids().into_iter().map(|id| (id, index)));
+        }
+        let names: std::collections::HashMap<_, _> = crate::stream_registry::streams()
+            .into_iter()
+            .map(|info| (info.id, info.name()))
+            .collect();
+        for (id, target) in inputs {
+            if let Some(&source) = producers.get(&id) {
+                topology.connections.push(GraphConnection {
+                    source,
+                    target,
+                    stream_name: names
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("stream-{id}")),
+                });
+            }
+        }
+        topology
+    }
+}
+
 /// Per-block handling of wait requests that exceed a stream's hard capacity.
 #[derive(Default)]
 pub(crate) struct StreamWaitState {
@@ -46,6 +96,12 @@ Abstraction over graph executors. Use [`GraphBuildExt::add`] for an unboxed bloc
 pub trait GraphBuild {
     /// Add an already boxed block to the graph.
     fn add_boxed(&mut self, b: Box<dyn Block>);
+
+    /// Capture the graph topology after adding its blocks and before running it.
+    /// Executors that do not expose topology return `None`.
+    fn topology(&self) -> Option<GraphTopology> {
+        None
+    }
 
     /// Return a cancellation token, for asynchronously stopping the
     /// graph, for example if the user presses Ctrl-C.
@@ -146,6 +202,12 @@ impl GraphBuild for Graph {
     fn add_boxed(&mut self, b: Box<dyn Block>) {
         self.block_names.push(b.block_name().to_owned());
         self.blocks.push(Some(b));
+    }
+
+    fn topology(&self) -> Option<GraphTopology> {
+        Some(GraphTopology::from_blocks(
+            self.blocks.iter().filter_map(Option::as_deref),
+        ))
     }
 
     fn cancel_token(&self) -> CancellationToken {

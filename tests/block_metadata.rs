@@ -1,6 +1,6 @@
 //! Construction-time output metadata, including external derive expansion.
 use rustradio::blocks::*;
-use rustradio::stream::{StreamWait, new_nocopy_stream, new_stream, streams};
+use rustradio::stream::{new_nocopy_stream, new_stream, streams};
 use rustradio::{Float, Result};
 
 #[test]

@@ -22,6 +22,7 @@ async fn main() -> anyhow::Result<()> {
     graph.add(NullSink::new(
         prev.with_name("offset").with_sample_rate(48_000.)?,
     ));
+    server.register_graph(&graph)?;
     let cancel = graph.cancel_token();
     let address = std::env::args()
         .nth(1)

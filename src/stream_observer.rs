@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    use crate::stream::{StreamWait, TagValue, new_nocopy_stream, new_stream};
+    use crate::stream::{TagValue, new_nocopy_stream, new_stream};
     use crate::stream_registry::{lookup, streams};
 
     #[derive(Debug, PartialEq)]

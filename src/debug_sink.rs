@@ -164,7 +164,6 @@ mod tests {
 
     use super::*;
     use crate::block::BlockRet;
-    use crate::stream::StreamWait;
 
     #[test]
     fn debug_filter_waits_for_output_when_output_fills() -> Result<()> {

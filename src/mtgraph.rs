@@ -80,6 +80,12 @@ impl crate::graph::GraphBuild for MTGraph {
         self.blocks.push(b);
     }
 
+    fn topology(&self) -> Option<crate::graph::GraphTopology> {
+        Some(crate::graph::GraphTopology::from_blocks(
+            self.blocks.iter().map(Box::as_ref),
+        ))
+    }
+
     fn cancel_token(&self) -> CancellationToken {
         self.cancel_token.clone()
     }

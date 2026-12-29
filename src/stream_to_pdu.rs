@@ -475,7 +475,6 @@ mod tests {
 
     #[test]
     fn full_output_preserves_input_and_resumes_between_bursts() -> Result<()> {
-        use crate::stream::StreamWait;
         let (writer, reader) = crate::stream::new_stream()?;
         let (mut block, out) = StreamToPdu::new(reader, "burst", 10, 1);
         feed(

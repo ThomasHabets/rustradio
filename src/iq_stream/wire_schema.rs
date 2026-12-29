@@ -51,7 +51,7 @@ pub(super) const SCHEMA: &[&[(u32, usize, bool, u8)]] = &[
         (2, 0, false, 0),
         (3, 0, true, 0),
         (4, 0, false, 0),
-        (5, 31, false, 0),
+        (5, 34, false, 0),
         (6, 0, false, 0),
         (7, 0, false, 0),
         (8, 10, true, 0),
@@ -113,6 +113,9 @@ pub(super) const SCHEMA: &[&[(u32, usize, bool, u8)]] = &[
         (4, 0, false, 0),
         (5, 9, false, 0),
     ], // StreamInfo
+    &[],                                   // GetGraphRequest
+    &[(1, 0, true, 0), (2, 33, true, 0)],  // GetGraphResponse
+    &[(1, 0, false, 0), (2, 0, false, 0), (3, 0, false, 0)], // GraphConnection
     &[(1, 0, false, 0), (2, 0, false, 0)], // Timestamp
 ];
 pub(super) const CLIENT_MESSAGE: usize = 1;
@@ -125,3 +128,7 @@ pub(super) const STREAM_INFO: usize = 30;
 pub(super) const LIST_STREAMS_REQUEST: usize = 28;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) const LIST_STREAMS_RESPONSE: usize = 29;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const GET_GRAPH_REQUEST: usize = 31;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const GET_GRAPH_RESPONSE: usize = 32;

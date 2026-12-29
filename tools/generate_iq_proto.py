@@ -99,8 +99,8 @@ for m in messages:
         fields.append('('+str(f.number)+', '+str(ids.get(f.type_name,0))+', '+str(f.label==f.LABEL_REPEATED).lower()+', '+str(one)+')')
     out += ['    &['+', '.join(fields)+'], // '+m.name]
 out += ['];']
-for name in ('ClientMessage','ServerMessage','Frame','TagValue','Tag','StreamInfo','ListStreamsRequest','ListStreamsResponse'):
-    if name.startswith('ListStreams'):
+for name in ('ClientMessage','ServerMessage','Frame','TagValue','Tag','StreamInfo','ListStreamsRequest','ListStreamsResponse','GetGraphRequest','GetGraphResponse'):
+    if name.startswith(('ListStreams', 'GetGraph')):
         out += ['#[cfg(not(target_arch = "wasm32"))]']
     out += ['pub(super) const '+snake(name).upper()+': usize = '+str(ids['.'+file.package+'.'+name])+';']
 (ROOT/'src/iq_stream/wire_schema.rs').write_text('\n'.join(out)+'\n')
