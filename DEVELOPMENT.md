@@ -6,12 +6,12 @@ Also see README for things needed before 1.0.
 
 * Separate sample arithmetic from serialization. A SampleCodec trait would let
   custom DSP sample types exist without implementing file/network encoding.
- 
 * Make no-copy backpressure explicit. push() (src/stream.rs:554) currently
   permits exceeding capacity. A checked `try_push()` should return the original
   item on full or closed queues. Expanding NCMap would then retain pending
   outputs; accepting iterator results could also eliminate one-item Vec
   allocations.
+* Allow multiple stream readers, reducing copying and reducing the need for Tee.
  
 ## TODO
 
