@@ -21,3 +21,4 @@ Also see README for things needed before 1.0.
 * Fix FFT filter: split complex and float. It's too complex.
 * Make Tee use Vec<dst>
 * Support WaitForStream on multiple streams?
+* Provide a faster path `Map::keep_tags`, to avoid Tag copying.
