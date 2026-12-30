@@ -126,6 +126,7 @@ pub trait GraphBuild {
     /// g.run()?;
     /// # Ok::<(), anyhow::Error>(())
     /// ```
+    #[must_use]
     fn cancel_token(&self) -> CancellationToken;
 }
 
@@ -139,6 +140,7 @@ pub trait GraphRunner: GraphBuild + GraphStats {
 
 pub trait GraphStats {
     /// Return a string with stats about where time went.
+    #[must_use]
     fn generate_stats(&self) -> Option<String>;
 }
 

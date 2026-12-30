@@ -97,14 +97,17 @@ pub trait BlockName {
     ///
     /// Not name of *instance* of block. But it may include the type. E.g.
     /// `FileSource<Float>`.
+    #[must_use]
     fn block_name(&self) -> &str;
 
     /// IDs of the streams this block reads, including connected optional inputs.
+    #[must_use]
     fn input_stream_ids(&self) -> Vec<usize> {
         Vec::new()
     }
 
     /// IDs of the streams this block writes, including connected optional outputs.
+    #[must_use]
     fn output_stream_ids(&self) -> Vec<usize> {
         Vec::new()
     }
