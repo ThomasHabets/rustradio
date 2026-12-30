@@ -8,6 +8,7 @@ use crate::stream_observer::TypedControl;
 
 /// Snapshot of a live process stream's metadata.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct StreamInfo {
     /// Process-wide stream identity, shared by both endpoints.
     pub id: usize,
