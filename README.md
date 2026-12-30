@@ -37,6 +37,8 @@ A library for digital signals processing in the spirit of GNU Radio.
   * Maybe both. Strobe could do with being able to just say.
 * Spread the absolute stream pos type more widely?
 
+Also see [`DEVELOPMENT.md`](DEVELOPMENT.md) for changes not blocking 1.0.
+
 ## Contributing
 
 Contributions are very welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
