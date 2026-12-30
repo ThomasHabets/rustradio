@@ -114,6 +114,7 @@ mod tests {
     use crate::block::Block;
 
     #[test]
+    #[cfg(feature = "unstable")]
     fn reports_each_input_in_graph_topology() -> Result<()> {
         use crate::blocks::ConstantSource;
         use crate::graph::{Graph, GraphBuild, GraphBuildExt};

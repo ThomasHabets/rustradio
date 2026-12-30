@@ -10,6 +10,7 @@ use crate::sys::{Instant, get_cpu_time, sleep};
 
 /// Snapshot of the blocks and connected streams in a graph.
 #[derive(Debug, Default)]
+#[cfg(feature = "unstable")]
 pub struct GraphTopology {
     /// Block names in insertion order. A block's index identifies its instance.
     pub blocks: Vec<String>,
@@ -19,6 +20,7 @@ pub struct GraphTopology {
 
 /// A stream joining two blocks in a graph.
 #[derive(Debug)]
+#[cfg(feature = "unstable")]
 pub struct GraphConnection {
     /// Index of the block writing the stream.
     pub source: usize,
@@ -30,6 +32,7 @@ pub struct GraphConnection {
     pub sample_rate_hz: Option<f64>,
 }
 
+#[cfg(feature = "unstable")]
 impl GraphTopology {
     pub(crate) fn from_blocks<'a>(blocks: impl Iterator<Item = &'a dyn Block>) -> Self {
         let mut topology = Self::default();
@@ -40,10 +43,12 @@ impl GraphTopology {
             producers.extend(block.output_stream_ids().into_iter().map(|id| (id, index)));
             inputs.extend(block.input_stream_ids().into_iter().map(|id| (id, index)));
         }
+        #[allow(unused)]
         let streams: std::collections::HashMap<_, _> = crate::stream_registry::streams()
             .into_iter()
             .map(|info| (info.id, info))
             .collect();
+        #[cfg(feature = "unstable")]
         for (id, target) in inputs {
             if let Some(&source) = producers.get(&id) {
                 let stream = streams.get(&id);
@@ -100,6 +105,7 @@ pub trait GraphBuild {
 
     /// Capture the graph topology after adding its blocks and before running it.
     /// Executors that do not expose topology return `None`.
+    #[cfg(feature = "unstable")]
     fn topology(&self) -> Option<GraphTopology> {
         None
     }
@@ -205,6 +211,7 @@ impl GraphBuild for Graph {
         self.blocks.push(Some(b));
     }
 
+    #[cfg(feature = "unstable")]
     fn topology(&self) -> Option<GraphTopology> {
         Some(GraphTopology::from_blocks(
             self.blocks.iter().filter_map(Option::as_deref),
