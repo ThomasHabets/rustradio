@@ -168,7 +168,7 @@ fn wrapper_initializes_internal_streams() -> Result<()> {
 
 #[test]
 fn vector_ports_discover_streams_and_initialize_outputs() -> Result<()> {
-    use rustradio::block::{BlockEOF, BlockName};
+    use rustradio::block::{BlockEOF, BlockMetadata};
     use rustradio::stream::{NCReadStream, NCWriteStream, ReadStream, WriteStream};
 
     #[derive(rustradio_macros::Block)]

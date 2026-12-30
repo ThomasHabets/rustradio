@@ -39,8 +39,8 @@
 /// * `sync_tag`: Same as `sync`, but allow tag processing using
 ///   `process_sync_tags()`.
 /// * `sync_nocopy_tag`: Same as `sync_tag`, but for nocopy streams.
-/// * `custom_name`: Call `custom_name()` instead of using the struct name, as
-///   name.
+/// * `custom_name`: Set the generated `BlockMetadata::block_name()` to call
+///   the block's `fn custom_name(&self) -> &str` method.
 /// * `noeof`: Don't generate `eof()` logic.
 /// * `bound`: Add more trait bound strings that should apply to impl.
 ///

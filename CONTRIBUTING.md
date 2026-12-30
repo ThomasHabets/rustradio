@@ -8,7 +8,7 @@ warmly received.
 Follow this pattern:
 
 ```
-BlockName: Add support for foo and bar
+BlockMetadata: Add support for foo and bar
 
 More information here, if needed.
 ```

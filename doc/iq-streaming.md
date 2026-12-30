@@ -884,10 +884,10 @@ Applications can call `server.register_graph(&graph)?` after adding all blocks
 and before starting the graph. The unary gRPC `GetGraph` RPC returns that
 snapshot, independently of which streams allow downloads. Each connection
 includes its sample rate when known, and the DOT exporter shows it on the edge.
-Blocks using the derive macro report their annotated ports. Blocks with a
-handwritten `BlockName` implementation report their ports through
-`input_stream_ids` and `output_stream_ids`. Return an empty vector for a
-direction with no streams.
+The `Block` derive macro generates the `BlockMetadata` implementation and
+reports ports marked with `#[rustradio(in)]` or `#[rustradio(out)]`. To customize
+the displayed block name, use `#[rustradio(custom_name)]` and define
+`fn custom_name(&self) -> &str` on the block.
 
 With the IQ observer example running, export its graph and render it with
 Graphviz:

@@ -90,9 +90,10 @@ impl std::fmt::Debug for BlockRet<'_> {
 
 /// Provide the block name and its stream IDs.
 ///
-/// This has to be a separate trait, because often the `impl` is proc macro
-/// generated, and it's not possible to re-open the same trait `impl` in Rust.
-pub trait BlockName {
+/// Use `#[derive(rustradio_macros::Block)]` to generate this implementation.
+/// To customize the block name, add `#[rustradio(custom_name)]` and define
+/// `fn custom_name(&self) -> &str` on the block.
+pub trait BlockMetadata {
     /// Name of block
     ///
     /// Not name of *instance* of block. But it may include the type. E.g.
@@ -127,7 +128,7 @@ pub trait BlockEOF {
 /// Block trait. Must be implemented for all blocks.
 ///
 /// Simpler blocks can use macros to avoid needing to implement `work()`.
-pub trait Block: BlockName + BlockEOF + Send {
+pub trait Block: BlockMetadata + BlockEOF + Send {
     /// Block work function
     ///
     /// A block implementation keeps track of its own inputs and outputs.

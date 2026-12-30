@@ -14,7 +14,7 @@ Read these canonical sources before editing; do not rely on a copied block
 template:
 
 - `doc/writing-a-block.md` for the intended public API and scheduler model.
-- `src/block.rs` for the current `Block`, `BlockName`, `BlockEOF`, and
+- `src/block.rs` for the current `Block`, `BlockMetadata`, `BlockEOF`, and
   `BlockRet` contracts.
 - `rustradio_macros/src/lib.rs` for supported derive modes and attributes.
 - `rustradio_macros_code/src/lib.rs` only when expansion details or an unusual
@@ -67,7 +67,7 @@ does not automatically apply outside the main crate; compare
 Treat this section as required for correctness or complete standard-library
 integration. The exact syntax is flexible unless stated otherwise.
 
-1. Make the block type satisfy `Block`, including the `BlockName`, `BlockEOF`,
+1. Make the block type satisfy `Block`, including the `BlockMetadata`, `BlockEOF`,
    and `Send` supertrait requirements in `src/block.rs`. Use
    `#[derive(rustradio_macros::Block)]` as every existing repository block does.
    For a main-crate block, include the derive's `crate` option so generated

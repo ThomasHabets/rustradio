@@ -630,7 +630,7 @@ impl<'a> Parsed<'a> {
     }
 
     #[must_use]
-    fn expand_blockname(&self) -> TokenStream {
+    fn expand_block_metadata(&self) -> TokenStream {
         let name = self.name;
         let name_str = name.to_string();
         let path = self.attrs.path();
@@ -668,7 +668,7 @@ impl<'a> Parsed<'a> {
         let (impl_generics, ty_generics, _) = &self.generics;
         let struct_where = &self.struct_where;
         quote! {
-            impl #impl_generics #path::block::BlockName for #name #ty_generics #struct_where {
+            impl #impl_generics #path::block::BlockMetadata for #name #ty_generics #struct_where {
                 fn block_name(&self) -> &str {
                     #nameval
                 }
@@ -769,7 +769,7 @@ impl<'a> Parsed<'a> {
                     }
                 },
             };
-            quote! { #[allow(dead_code)] fn #method(&self) { let block_name = #path::block::BlockName::block_name(self); #body } }
+            quote! { #[allow(dead_code)] fn #method(&self) { let block_name = #path::block::BlockMetadata::block_name(self); #body } }
         });
         let methods = self
             .outputs
@@ -791,7 +791,7 @@ impl<'a> Parsed<'a> {
             self.expand_new(),
             self.expand_sync_nocopy_work(),
             self.expand_sync_work(),
-            Some(self.expand_blockname()),
+            Some(self.expand_block_metadata()),
             Some(self.expand_output_metadata()),
             self.expand_eof(),
         ]
@@ -861,7 +861,7 @@ mod tests {
         let actual = derive_block(input);
 
         assert!(actual.to_string().contains("BlockEOF for MyBlock"));
-        assert!(actual.to_string().contains("BlockName for MyBlock"));
+        assert!(actual.to_string().contains("BlockMetadata for MyBlock"));
         assert!(!actual.to_string().contains("process_sync"));
         assert!(!actual.to_string().contains("custom_name"));
         assert!(
@@ -887,7 +887,7 @@ mod tests {
         let input = quote! { struct MyBlock {} };
         let actual = derive_block(input);
         let expected = quote! {
-            impl rustradio::block::BlockName for MyBlock {
+            impl rustradio::block::BlockMetadata for MyBlock {
                 fn block_name(&self) -> &str {
                     "MyBlock"
                 }
@@ -939,7 +939,7 @@ mod tests {
                     }; block.init_output_metadata(); block }, dst.1))
                 }
             }
-            impl crate::block::BlockName for MyBlock {
+            impl crate::block::BlockMetadata for MyBlock {
                 fn block_name(&self) -> &str {
                     self.custom_name()
                 }
@@ -955,7 +955,7 @@ mod tests {
                 fn init_output_metadata(&self) { self.init_dst_metadata(); }
                 #[allow(dead_code)]
                 fn init_dst_metadata(&self) {
-                    let block_name = crate::block::BlockName::block_name(self);
+                    let block_name = crate::block::BlockMetadata::block_name(self);
                     self.dst.initialize_block_output(block_name, "dst", None);
                 }
                 #[allow(dead_code)]
