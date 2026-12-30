@@ -635,10 +635,14 @@ impl<'a> Parsed<'a> {
         let name_str = name.to_string();
         let path = self.attrs.path();
         let stream_ids = |method: &str, fields: &[&syn::Field]| {
-            if fields.is_empty() {
-                return TokenStream::new();
-            }
             let method = syn::Ident::new(method, name.span());
+            if fields.is_empty() {
+                return quote! {
+                    fn #method(&self) -> ::std::vec::Vec<usize> {
+                        ::std::vec::Vec::new()
+                    }
+                };
+            }
             let ids = fields.iter().map(|field| {
                 let id = field.ident.as_ref().unwrap();
                 match StreamField::of(field) {
@@ -649,7 +653,7 @@ impl<'a> Parsed<'a> {
                 }
             });
             quote! {
-                fn #method(&self) -> Vec<usize> {
+                fn #method(&self) -> ::std::vec::Vec<usize> {
                     ::std::iter::empty()#(.chain(#ids))*.collect()
                 }
             }
@@ -887,6 +891,12 @@ mod tests {
                 fn block_name(&self) -> &str {
                     "MyBlock"
                 }
+                fn input_stream_ids(&self) -> ::std::vec::Vec<usize> {
+                    ::std::vec::Vec::new()
+                }
+                fn output_stream_ids(&self) -> ::std::vec::Vec<usize> {
+                    ::std::vec::Vec::new()
+                }
             }
             impl rustradio::block::BlockEOF for MyBlock {
                 fn eof (& mut self) -> bool { false }
@@ -933,10 +943,10 @@ mod tests {
                 fn block_name(&self) -> &str {
                     self.custom_name()
                 }
-                fn input_stream_ids(&self) -> Vec<usize> {
+                fn input_stream_ids(&self) -> ::std::vec::Vec<usize> {
                     ::std::iter::empty().chain(::std::iter::once(self.src.id())).collect()
                 }
-                fn output_stream_ids(&self) -> Vec<usize> {
+                fn output_stream_ids(&self) -> ::std::vec::Vec<usize> {
                     ::std::iter::empty().chain(::std::iter::once(self.dst.id())).collect()
                 }
             }

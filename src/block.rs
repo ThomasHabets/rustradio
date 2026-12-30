@@ -88,7 +88,7 @@ impl std::fmt::Debug for BlockRet<'_> {
     }
 }
 
-/// Provide name of block.
+/// Provide the block name and its stream IDs.
 ///
 /// This has to be a separate trait, because often the `impl` is proc macro
 /// generated, and it's not possible to re-open the same trait `impl` in Rust.
@@ -101,16 +101,14 @@ pub trait BlockName {
     fn block_name(&self) -> &str;
 
     /// IDs of the streams this block reads, including connected optional inputs.
+    /// Return an empty vector when the block has no input streams.
     #[must_use]
-    fn input_stream_ids(&self) -> Vec<usize> {
-        Vec::new()
-    }
+    fn input_stream_ids(&self) -> Vec<usize>;
 
     /// IDs of the streams this block writes, including connected optional outputs.
+    /// Return an empty vector when the block has no output streams.
     #[must_use]
-    fn output_stream_ids(&self) -> Vec<usize> {
-        Vec::new()
-    }
+    fn output_stream_ids(&self) -> Vec<usize>;
 }
 
 /// Enable asking if a block is done, and will never return any more data.
