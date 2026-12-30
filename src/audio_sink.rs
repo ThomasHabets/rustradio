@@ -8,7 +8,7 @@ use std::time::Duration;
 use cpal::traits::DeviceTrait;
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamInstant};
 
-use crate::audio::{AudioStream, device_config};
+use crate::audio::{AudioDirection, AudioStream, device_config};
 use crate::block::{Block, BlockEOF, BlockRet};
 use crate::stream::ReadStream;
 use crate::{Error, Float, Result};
@@ -338,18 +338,21 @@ impl AudioSink {
         transmit: Option<TransmitControl>,
         on_eof: Option<EofCallback>,
     ) -> Result<Self> {
-        let (device, config) = device_config(sample_rate, dev, false)?;
+        let direction = AudioDirection::Playback;
+        let (device, config, device_name) = device_config(sample_rate, dev, direction)?;
         let (sender, receiver) = sync_channel((sample_rate as usize / 5).max(1));
         let status = Arc::new(PlaybackStatus::default());
         let playback = Playback {
             sender,
             status: status.clone(),
         };
-        let audio = AudioStream::new(move |errors| match config.sample_format() {
-            SampleFormat::F32 => start::<f32>(device, config.into(), receiver, status, errors),
-            SampleFormat::I16 => start::<i16>(device, config.into(), receiver, status, errors),
-            SampleFormat::U16 => start::<u16>(device, config.into(), receiver, status, errors),
-            _ => Err(Error::msg("unsupported audio output sample format")),
+        let audio = AudioStream::new(direction, device_name, move |errors| {
+            match config.sample_format() {
+                SampleFormat::F32 => start::<f32>(device, config.into(), receiver, status, errors),
+                SampleFormat::I16 => start::<i16>(device, config.into(), receiver, status, errors),
+                SampleFormat::U16 => start::<u16>(device, config.into(), receiver, status, errors),
+                _ => Err(Error::msg("unsupported audio output sample format")),
+            }
         })?;
         Ok(Self {
             src,
@@ -375,7 +378,10 @@ impl BlockEOF for AudioSink {
 impl Block for AudioSink {
     fn work(&mut self) -> Result<BlockRet<'_>> {
         self.audio.play()?;
-        self.audio.check_error()?;
+        self.audio.check_error(|| {
+            let queued = self.playback.status.queued.load(Ordering::Relaxed);
+            format!("Graph-side playback queue at report time: {queued} samples")
+        })?;
         self.playback
             .work(&self.src, self.transmit.as_mut(), || self.audio.now())
     }

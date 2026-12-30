@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::DeviceTrait;
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 
-use crate::audio::{AudioStream, device_config};
+use crate::audio::{AudioDirection, AudioStream, device_config};
 use crate::block::{Block, BlockRet};
 use crate::stream::{ReadStream, WriteStream, new_stream};
 use crate::{Error, Float, Result};
@@ -27,7 +27,9 @@ impl Capture {
                 .last_overrun_warning
                 .is_none_or(|last| last.elapsed() >= Duration::from_secs(5))
         {
-            log::warn!("Audio input buffer overrun; dropped capture samples");
+            log::warn!(
+                "AudioSource: capture queue overrun, dropped samples because the graph-side queue was full"
+            );
             self.last_overrun_warning = Some(Instant::now());
         }
         let mut output = dst.write_buf()?;
@@ -129,7 +131,9 @@ impl AudioSourceBuilder {
     /// Returns errors for invalid rates, missing devices, unsupported formats
     /// or rates, stream allocation, and device startup failures.
     pub fn build(self, sample_rate: u64) -> Result<(AudioSource, ReadStream<Float>)> {
-        let (device, config) = device_config(sample_rate, self.device.as_deref(), true)?;
+        let direction = AudioDirection::Capture;
+        let (device, config, device_name) =
+            device_config(sample_rate, self.device.as_deref(), direction)?;
         let (dst, reader) = new_stream()?;
         let (sender, receiver) = sync_channel((sample_rate as usize / 5).max(1));
         let overrun = Arc::new(AtomicBool::new(false));
@@ -138,11 +142,13 @@ impl AudioSourceBuilder {
             overrun: overrun.clone(),
             last_overrun_warning: None,
         };
-        let audio = AudioStream::new(move |errors| match config.sample_format() {
-            SampleFormat::F32 => start::<f32>(device, config.into(), sender, overrun, errors),
-            SampleFormat::I16 => start::<i16>(device, config.into(), sender, overrun, errors),
-            SampleFormat::U16 => start::<u16>(device, config.into(), sender, overrun, errors),
-            _ => Err(Error::msg("unsupported audio input sample format")),
+        let audio = AudioStream::new(direction, device_name, move |errors| {
+            match config.sample_format() {
+                SampleFormat::F32 => start::<f32>(device, config.into(), sender, overrun, errors),
+                SampleFormat::I16 => start::<i16>(device, config.into(), sender, overrun, errors),
+                SampleFormat::U16 => start::<u16>(device, config.into(), sender, overrun, errors),
+                _ => Err(Error::msg("unsupported audio input sample format")),
+            }
         })?;
         dst.initialize_sample_rate(Some(sample_rate as f64));
         Ok((
@@ -190,7 +196,10 @@ impl AudioSource {
 impl Block for AudioSource {
     fn work(&mut self) -> Result<BlockRet<'_>> {
         self.audio.play()?;
-        self.audio.check_error()?;
+        self.audio.check_error(|| {
+            let dropped = self.capture.overrun.load(Ordering::Relaxed);
+            format!("Capture queue dropped samples since the last worker check: {dropped}")
+        })?;
         self.capture.work(&self.dst)
     }
 }

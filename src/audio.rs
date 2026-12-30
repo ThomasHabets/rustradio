@@ -37,11 +37,34 @@ fn select_config(
         })
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum AudioDirection {
+    Capture,
+    Playback,
+}
+
+impl AudioDirection {
+    fn block_name(self) -> &'static str {
+        match self {
+            Self::Capture => "AudioSource",
+            Self::Playback => "AudioSink",
+        }
+    }
+
+    fn xrun(self) -> &'static str {
+        match self {
+            Self::Capture => "capture overrun",
+            Self::Playback => "playback underrun",
+        }
+    }
+}
+
 pub(crate) fn device_config(
     rate: u64,
     name: Option<&str>,
-    input: bool,
-) -> Result<(Device, SupportedStreamConfig)> {
+    direction: AudioDirection,
+) -> Result<(Device, SupportedStreamConfig, String)> {
+    let input = matches!(direction, AudioDirection::Capture);
     let rate = u32::try_from(rate)
         .ok()
         .filter(|&r| r != 0)
@@ -111,7 +134,7 @@ pub(crate) fn device_config(
     }
     .map_err(|e| Error::wrap(e, format!("configuring {context}")))?;
     log::info!("Audio {direction} device: {description} ({id}), {config:?}");
-    Ok((device, config))
+    Ok((device, config, format!("{description} ({id}) at {rate} Hz")))
 }
 
 /// Owns a paused CPAL stream and forwards callback errors to the graph worker.
@@ -122,10 +145,14 @@ pub(crate) struct AudioStream {
     // Access uses &mut self; Mutex supplies Sync without locking when polled.
     errors: Mutex<Receiver<cpal::Error>>,
     playing: bool,
+    direction: AudioDirection,
+    device: String,
 }
 
 impl AudioStream {
     pub(crate) fn new(
+        direction: AudioDirection,
+        device: String,
         start: impl FnOnce(Sender<cpal::Error>) -> Result<cpal::Stream>,
     ) -> Result<Self> {
         let (error_tx, errors) = channel();
@@ -133,6 +160,8 @@ impl AudioStream {
             stream: Mutex::new(start(error_tx)?),
             errors: Mutex::new(errors),
             playing: false,
+            direction,
+            device,
         })
     }
 
@@ -148,20 +177,40 @@ impl AudioStream {
         self.stream.get_mut().unwrap().now()
     }
 
-    pub(crate) fn check_error(&mut self) -> Result<()> {
-        check_stream_errors(self.errors.get_mut().unwrap())
+    pub(crate) fn check_error(&mut self, queue_status: impl Fn() -> String) -> Result<()> {
+        check_stream_errors(
+            self.errors.get_mut().unwrap(),
+            self.direction,
+            &self.device,
+            queue_status,
+        )
     }
 }
 
 // CPAL delivers recoverable backend notifications through the same callback as
 // fatal device errors. Drain notifications so a later fatal error is not hidden.
-fn check_stream_errors(errors: &Receiver<cpal::Error>) -> Result<()> {
+fn check_stream_errors(
+    errors: &Receiver<cpal::Error>,
+    direction: AudioDirection,
+    device: &str,
+    queue_status: impl Fn() -> String,
+) -> Result<()> {
+    let block = direction.block_name();
     for error in errors.try_iter() {
         match error.kind() {
-            cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => {
-                log::warn!("Audio stream notification: {error}");
+            cpal::ErrorKind::Xrun => {
+                // CPAL supplies a generic xrun. The stream direction gives it
+                // context. Queue state is sampled when the worker sees the event.
+                log::warn!(
+                    "{block}: {} on {device} (backend xrun): {error}. {}",
+                    direction.xrun(),
+                    queue_status()
+                );
             }
-            _ => return Err(Error::device(error, "audio stream")),
+            cpal::ErrorKind::RealtimeDenied => {
+                log::warn!("{block}: real-time scheduling denied on {device}: {error}");
+            }
+            _ => return Err(Error::device(error, format!("{block} on {device}"))),
         }
     }
     Ok(())
@@ -198,8 +247,8 @@ mod tests {
 
     #[test]
     fn invalid_device_ids_are_rejected_without_using_the_default_device() {
-        for input in [false, true] {
-            let error = device_config(48000, Some("unknown-backend:device"), input)
+        for direction in [AudioDirection::Capture, AudioDirection::Playback] {
+            let error = device_config(48000, Some("unknown-backend:device"), direction)
                 .expect_err("invalid device ID must fail");
             assert!(error.to_string().contains("unknown-backend"));
         }
@@ -213,14 +262,17 @@ mod tests {
         for kind in [ErrorKind::Xrun, ErrorKind::RealtimeDenied] {
             sender.send(cpal::Error::new(kind)).unwrap();
         }
-        assert!(check_stream_errors(&errors).is_ok());
+        let check =
+            || check_stream_errors(&errors, AudioDirection::Capture, "test device", String::new);
+        assert!(check().is_ok());
         sender.send(cpal::Error::new(ErrorKind::Xrun)).unwrap();
         sender
             .send(cpal::Error::new(ErrorKind::DeviceNotAvailable))
             .unwrap();
-        let Error::DeviceError { source, .. } = check_stream_errors(&errors).unwrap_err() else {
+        let Error::DeviceError { source, msg } = check().unwrap_err() else {
             panic!("device error must preserve the CPAL error");
         };
+        assert_eq!(msg.as_deref(), Some("AudioSource on test device"));
         assert_eq!(
             source.downcast_ref::<cpal::Error>().unwrap().kind(),
             ErrorKind::DeviceNotAvailable
@@ -229,6 +281,11 @@ mod tests {
 
     #[test]
     fn startup_errors_are_returned() {
-        assert!(AudioStream::new(|_| Err(Error::msg("test failure"))).is_err());
+        assert!(
+            AudioStream::new(AudioDirection::Playback, "test device".into(), |_| {
+                Err(Error::msg("test failure"))
+            })
+            .is_err()
+        );
     }
 }
