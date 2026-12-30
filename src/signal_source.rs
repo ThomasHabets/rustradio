@@ -15,9 +15,10 @@ use crate::{Complex, Float};
 #[derive(rustradio_macros::Block)]
 #[rustradio(crate)]
 pub struct SignalSourceComplex {
-    #[rustradio(out)]
+    #[rustradio(out, sample_rate = "Some(f64::from(self.sample_rate))")]
     dst: WriteStream<Complex>,
 
+    sample_rate: Float,
     amplitude: Float,
     oscillator: ComplexOscillator,
 }
@@ -40,10 +41,10 @@ impl SignalSourceComplex {
         // The sine/-cosine waveform starts at sample one.
         let _ = oscillator.next();
         let (dst, dr) = crate::stream::new_stream()?;
-        dst.initialize_sample_rate(Some(f64::from(samp_rate)));
         Ok((
             Self {
                 dst,
+                sample_rate: samp_rate,
                 amplitude,
                 oscillator,
             }
@@ -54,10 +55,10 @@ impl SignalSourceComplex {
 
     /// Change frequency in Hz, preserving the phase of the next sample.
     ///
-    /// Rejects nonfinite values and nonpositive sample rates without changing
-    /// the oscillator.
-    pub fn set_frequency(&mut self, samp_rate: Float, freq: Float) -> Result<()> {
-        self.oscillator.set_frequency(samp_rate, freq)
+    /// Uses the sample rate supplied at construction. Rejects nonfinite
+    /// frequencies without changing the oscillator.
+    pub fn set_frequency(&mut self, freq: Float) -> Result<()> {
+        self.oscillator.set_frequency(self.sample_rate, freq)
     }
 
     /// Set the phase in radians of the next generated sample.
@@ -283,10 +284,11 @@ mod tests {
 
     #[test]
     fn explicit_phase_and_frequency_changes_use_the_shared_iterator() -> Result<()> {
-        let (mut source, _output) = SignalSourceComplex::new(8.0, 2.0, 2.0)?;
+        let (mut source, output) = SignalSourceComplex::new(8.0, 2.0, 2.0)?;
         source.set_phase(0.0)?;
         assert_eq!(source.next(), Some(Complex::new(2.0, 0.0)));
-        source.set_frequency(8.0, -2.0)?;
+        source.set_frequency(-2.0)?;
+        assert_eq!(output.sample_rate(), Some(8.0));
         assert!((source.next().unwrap() - Complex::new(0.0, 2.0)).norm() < 1e-6);
         assert!((source.next().unwrap() - Complex::new(2.0, 0.0)).norm() < 1e-6);
         Ok(())
