@@ -457,7 +457,10 @@ message ListStreamsRequest {}
 // A response is limited to 4096 entries and 2 MiB encoded bytes.
 message ListStreamsResponse { repeated StreamInfo streams = 1; }
 message StreamInfo {
-  string name = 1;             // Stream name. ListStreams returns the download name.
+  // Current stream name in ListStreams, or its name at snapshot time in GetGraph.
+  // Use this name as Download.source in Open if it appears in ListStreams.
+  // GetGraph also includes streams that are unavailable for download.
+  string name = 1;
   bool messages = 2;          // Individually owned messages rather than samples.
   optional double sample_rate_hz = 3; // Absent when unknown.
   bool ended = 4;

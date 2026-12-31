@@ -5,7 +5,7 @@ streams, and write to zero or more output streams.
 
 Both endpoints share a name and an optional sample rate. Block outputs use
 `auto/<block-name>/<output-field>`; standalone streams use
-`stream-{id}`. Explicit names override automatic names, and only explicit
+`stream-{id}`. Explicit names replace automatic names, and only explicit
 names qualify for named-only IqStream discovery. Use `with_name("filtered")` and `with_sample_rate(48_000.)?` when connecting
 blocks, including in `blockchain!` constructor arguments. Read metadata with
 `name()` and `sample_rate()`. Duplicate names receive a unique suffix; empty

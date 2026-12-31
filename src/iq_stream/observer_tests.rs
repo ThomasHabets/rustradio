@@ -261,33 +261,25 @@ async fn observer_multiframe_tags_are_rebased_once() -> crate::Result<()> {
 }
 
 #[test]
-fn catalog_exposed_names_resolve_despite_manual_collisions() -> crate::Result<()> {
+fn manual_sink_cannot_claim_a_stream_name() -> crate::Result<()> {
     let server = IqServer::new();
     server.register_all_streams();
-    let (tx, rx) = new_stream::<u8>()?;
-    let id = rx.name();
-    let label = format!("collision-{id}");
+    let (_tx, rx) = new_stream::<u8>()?;
+    let default_name = rx.name();
+    let label = format!("collision-{default_name}");
     let rx = rx.with_name(&label);
-    let (_manual_tx, manual_rx) = new_stream::<u8>()?;
-    let _sink = super::super::IqStreamSink::builder(manual_rx, &server, &label, 1.).build()?;
-    let info = server
-        .streams()
-        .into_iter()
-        .find(|s| s.name.starts_with(&format!("{label}-")))
-        .unwrap();
-    assert_ne!(info.name, label);
-    let (connection, _) = open::<u8>(&server, &info.name, &options());
-    drop(connection);
-    let Some(proto::client_message::Body::Open(request)) = options().open::<u8>(&id)?.body else {
-        unreachable!()
-    };
-    assert_eq!(
-        server.open(request).err().unwrap().code(),
-        tonic::Code::NotFound
-    );
-    let (_bad_tx, bad_rx) = new_stream::<u8>()?;
-    let _named_sink = super::super::IqStreamSink::builder(bad_rx, &server, &id, 1.).build()?;
-    drop((tx, rx));
+
+    for name in [&label, &default_name] {
+        let (_manual_tx, manual_rx) = new_stream::<u8>()?;
+        assert!(
+            super::super::IqStreamSink::builder(manual_rx, &server, name, 1.)
+                .build()
+                .is_err()
+        );
+    }
+
+    assert!(server.streams().iter().any(|info| info.name == rx.name()));
+    let (_connection, _) = open::<u8>(&server, &rx.name(), &options());
     Ok(())
 }
 
@@ -591,38 +583,38 @@ async fn observer_shutdown_and_failed_open_leave_primary_usable() -> crate::Resu
 }
 
 #[test]
-fn observer_aliases_do_not_steal_other_process_stream_names() -> crate::Result<()> {
+fn stream_names_avoid_manual_sink_reservations() -> crate::Result<()> {
     let server = IqServer::new();
+    let peer = IqServer::new();
     server.register_all_streams();
     let (_tx, rx) = new_stream::<u8>()?;
     let label = format!("collision-{}", rx.name());
+    for server in [&server, &peer] {
+        let (_tx, manual) = new_stream::<u8>()?;
+        let _sink = super::super::IqStreamSink::builder(manual, server, &label, 1.).build()?;
+    }
+
     let rx = rx.with_name(&label);
-    let (_tx, other) = new_stream::<u8>()?;
-    let alias = format!("{label}-{}", rx.id());
-    let other = other.with_name(&alias);
-    let (_tx, manual) = new_stream::<u8>()?;
-    let _sink = super::super::IqStreamSink::builder(manual, &server, &label, 1.).build()?;
-    let entries = server.streams();
+    let name = format!("{label}-{}", rx.id());
+    assert_eq!(rx.name(), name);
     assert_eq!(
-        entries.iter().filter(|entry| entry.name == alias).count(),
+        server
+            .streams()
+            .iter()
+            .filter(|info| info.name == name)
+            .count(),
         1
     );
-    let (connection, _) = open::<u8>(&server, &alias, &options());
-    assert!(Arc::ptr_eq(
-        &connection.resource,
-        &server
-            .observed
-            .lock()
-            .unwrap()
-            .get(&other.id())
-            .unwrap()
-            .resource
-    ));
-    assert!(
-        entries
-            .iter()
-            .any(|entry| entry.name == format!("{alias}-2"))
-    );
+    let (connection, _) = open::<u8>(&server, &name, &options());
+    assert!(server.observed.lock().unwrap().contains_key(&rx.id()));
+    drop(connection);
+
+    drop(server);
+    let rx = rx.with_name(&label);
+    assert_eq!(rx.name(), name);
+    drop(peer);
+    let rx = rx.with_name(&label);
+    assert_eq!(rx.name(), label);
     Ok(())
 }
 

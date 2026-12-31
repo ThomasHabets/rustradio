@@ -19,20 +19,20 @@ impl Metadata {
         let mut registry = registry()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        registry.retain(|_, (m, _)| m.strong_count() > 0);
+        registry.streams.retain(|_, (m, _)| m.strong_count() > 0);
         let ret = Arc::new(Self {
             kind: Kind::of::<T>(messages),
             info: Mutex::new(StreamInfo {
                 id,
-                explicit_name: None,
-                auto_name: None,
+                name: format!("stream-{id}"),
+                named: false,
                 sample_type: std::any::type_name::<T>().into(),
                 messages,
                 sample_rate_hz: None,
                 ended: false,
             }),
         });
-        registry.insert(id, (Arc::downgrade(&ret), None));
+        registry.streams.insert(id, (Arc::downgrade(&ret), None));
         ret
     }
     pub fn register<T: 'static>(id: usize, control: Arc<TypedControl<T>>) {
@@ -40,6 +40,7 @@ impl Metadata {
         if let Some(entry) = registry()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .streams
             .get_mut(&id)
         {
             entry.1 = Some(Arc::downgrade(&control));
@@ -70,31 +71,19 @@ impl Metadata {
         let registry = registry()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let id = self
-            .info
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .id;
-        let occupied = |name: &str| {
-            // Reserve every canonical generated name for its owner, including
-            // IDs that have not been allocated yet.
-            if let Some(suffix) = name.strip_prefix("stream-")
-                && let Ok(owner) = suffix.parse::<usize>()
-                && owner != id
-                && suffix == owner.to_string()
-            {
-                return true;
+        let id = {
+            let info = self
+                .info
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !explicit && info.named {
+                return;
             }
-            registry.values().filter_map(|(m, _)| m.upgrade()).any(|m| {
-                if std::ptr::eq(m.as_ref(), self) {
-                    return false;
-                }
-                m.name() == name
-            })
+            info.id
         };
         let mut name = requested.clone();
         let mut suffix = 0;
-        while occupied(&name) {
+        while registry.name_is_taken(&name, Some(id)) {
             suffix += 1;
             name = if suffix == 1 {
                 format!("{requested}-{id}")
@@ -106,11 +95,8 @@ impl Metadata {
             .info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if explicit {
-            info.explicit_name = Some(name);
-        } else {
-            info.auto_name = Some(name);
-        }
+        info.name = name;
+        info.named = explicit;
     }
     pub fn sample_rate(&self) -> Option<f64> {
         self.info
@@ -150,6 +136,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn explicit_name_replaces_and_releases_the_automatic_name() {
+        let first_id = crate::NEXT_STREAM_ID.fetch_add(2, std::sync::atomic::Ordering::Relaxed);
+        let first = Metadata::new::<u8>(first_id, false);
+        let second = Metadata::new::<u8>(first_id + 1, false);
+        let automatic = format!("auto/Tee-test-{first_id}/dst1");
+        let explicit = format!("filtered-test-{first_id}");
+
+        first.set_auto_name(automatic.clone());
+        assert_eq!(first.name(), automatic);
+        assert!(!first.info().named);
+        first.set_name(&explicit);
+        assert!(first.info().named);
+
+        second.set_auto_name(automatic.clone());
+        assert_eq!(second.name(), automatic);
+
+        first.set_auto_name(automatic);
+        assert!(first.info().named);
+        assert_eq!(first.name(), explicit);
+    }
+
+    #[test]
     fn explicit_names_cannot_claim_another_streams_generated_name() {
         let first_id = crate::NEXT_STREAM_ID.fetch_add(2, std::sync::atomic::Ordering::Relaxed);
         let second_id = first_id + 1;
@@ -157,9 +165,9 @@ mod tests {
         let requested = format!("stream-{second_id}");
         first.set_name(&requested);
         assert_eq!(first.name(), format!("{requested}-{first_id}"));
-        assert!(first.info().explicit_name.is_some());
+        assert!(first.info().named);
         let second = Metadata::new::<u8>(second_id, false);
         assert_eq!(second.name(), requested);
-        assert!(second.info().explicit_name.is_none());
+        assert!(!second.info().named);
     }
 }

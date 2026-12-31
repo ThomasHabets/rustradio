@@ -41,7 +41,7 @@ fn stream_info(
 /// HTTP server, including TLS termination.
 #[derive(Clone, Default)]
 pub struct IqServer {
-    resources: Arc<Mutex<HashMap<String, Arc<Resource>>>>,
+    resources: Arc<Mutex<HashMap<Arc<str>, Arc<Resource>>>>,
     automatic: Arc<AtomicU8>,
     stopped: Arc<AtomicBool>,
     observed: Arc<Mutex<HashMap<usize, ObservedResource>>>,
@@ -133,55 +133,26 @@ impl IqServer {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, r| r.metadata.strong_count() > 0);
         let automatic = self.automatic.load(Ordering::Acquire);
+        let manual = self.resources.lock().unwrap_or_else(|p| p.into_inner());
         let mut entries = if automatic != AutomaticStreams::Disabled as u8 {
             crate::stream_registry::registered()
                 .into_iter()
-                .filter_map(|metadata| {
-                    let encoding = super::observer::encoding(metadata.kind)?;
-                    let info = metadata.info();
-                    if automatic == AutomaticStreams::Named as u8 && info.explicit_name.is_none() {
+                .filter_map(|(info, kind)| {
+                    let encoding = super::observer::encoding(kind)?;
+                    if automatic == AutomaticStreams::Named as u8 && !info.named {
                         return None;
                     }
-                    Some((
-                        stream_info(&info, Some(encoding)),
-                        Some((info.id, metadata.kind)),
-                    ))
+                    Some((stream_info(&info, Some(encoding)), Some((info.id, kind))))
                 })
                 .collect::<Vec<_>>()
         } else {
             vec![]
         };
-        let manual = self.resources.lock().unwrap_or_else(|p| p.into_inner());
-        // Preserve process stream names unless a manually registered sink
-        // claims the same name. Aliases must not steal another stream's name.
-        let mut used: std::collections::HashSet<String> = manual
-            .keys()
-            .cloned()
-            .chain(entries.iter().map(|(entry, _)| entry.name.clone()))
-            .collect();
-        for (entry, id) in &mut entries {
-            if !manual.contains_key(&entry.name) {
-                continue;
-            }
-            let base = entry.name.clone();
-            let mut suffix = 0;
-            loop {
-                suffix += 1;
-                entry.name = if suffix == 1 {
-                    format!("{base}-{}", id.unwrap().0)
-                } else {
-                    format!("{base}-{}-{suffix}", id.unwrap().0)
-                };
-                if used.insert(entry.name.clone()) {
-                    break;
-                }
-            }
-        }
         for (name, resource) in manual.iter() {
             let state = resource.lock();
             entries.push((
                 proto::StreamInfo {
-                    name: name.clone(),
+                    name: name.to_string(),
                     encoding: state.description.encoding.clone(),
                     messages: state
                         .description
@@ -204,10 +175,13 @@ impl IqServer {
     }
     pub(super) fn register(&self, name: String, resource: Arc<Resource>) -> crate::Result<()> {
         let mut resources = self.resources.lock().unwrap_or_else(|p| p.into_inner());
-        if resources.contains_key(&name) {
+        if resources.contains_key(name.as_str()) {
             return Err(err("duplicate IQ resource name"));
         }
-        resources.insert(name, resource);
+        resources.insert(
+            crate::stream_registry::reserve_download_name(&name)?,
+            resource,
+        );
         Ok(())
     }
     /// Abort all sessions and fail registered graph sinks. Applications mounting
@@ -355,7 +329,7 @@ impl IqServer {
             .resources
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&download.source)
+            .get(download.source.as_str())
             .cloned();
         if let Some(resource) = manual {
             return Self::open_resource(resource, open.loss_policy, limits, download);

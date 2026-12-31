@@ -860,9 +860,10 @@ errors and server shutdown do not fail the primary graph.
 Stream names and optional sample rates come from `with_name()` and
 `with_sample_rate()`. A missing rate is reported as absent in discovery and zero
 in the download description. Names and rates are fixed for each accepted
-session. Manually registered sink names take precedence on a collision; the
-observed stream gets a unique alias in that server's listing. Clients should
-use the listed `name` when opening a download.
+session. Manually registered sink names share the live stream namespace.
+Registering a sink with a name already used by a stream returns an error.
+When a stream requests a name reserved by a sink, the stream gets a unique
+suffix at naming time. Use the listed `name` when opening a download.
 
 A gRPC response permits at most 4096 entries and 2 MiB encoded bytes.
 
