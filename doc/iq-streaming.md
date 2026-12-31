@@ -862,7 +862,7 @@ Stream names and optional sample rates come from `with_name()` and
 in the download description. Names and rates are fixed for each accepted
 session. Manually registered sink names take precedence on a collision; the
 observed stream gets a unique alias in that server's listing. Clients should
-use the listed name when opening a download.
+use the listed `name` when opening a download.
 
 A gRPC response permits at most 4096 entries and 2 MiB encoded bytes.
 
@@ -882,8 +882,10 @@ port. Stop the example with Ctrl-C.
 
 Applications can call `server.register_graph(&graph)?` after adding all blocks
 and before starting the graph. The unary gRPC `GetGraph` RPC returns that
-snapshot, independently of which streams allow downloads. Each connection
-includes its sample rate when known, and the DOT exporter shows it on the edge.
+snapshot, independently of which streams allow downloads. Each connection can
+include a `stream_info` snapshot with its name, sample rate, message and end
+status, and encoding when the format is supported. The DOT exporter labels
+edges with the stream name and sample rate when available.
 Browser clients can fetch the same snapshot as JSON at `GET /iq/v1/graph`.
 The endpoint allows cross-origin reads and returns HTTP 404 when no graph is
 registered.

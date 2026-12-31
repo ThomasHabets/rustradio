@@ -457,11 +457,11 @@ message ListStreamsRequest {}
 // A response is limited to 4096 entries and 2 MiB encoded bytes.
 message ListStreamsResponse { repeated StreamInfo streams = 1; }
 message StreamInfo {
-  string name = 1;             // Unique exposed name used for download.
+  string name = 1;             // Stream name. ListStreams returns the download name.
   bool messages = 2;          // Individually owned messages rather than samples.
   optional double sample_rate_hz = 3; // Absent when unknown.
   bool ended = 4;
-  Encoding encoding = 5;      // Sample or message format accepted by Open.
+  Encoding encoding = 5;      // Format accepted by Open, if supported.
 }
 
 message GetGraphRequest {}
@@ -474,6 +474,5 @@ message GetGraphResponse {
 message GraphConnection {
   uint64 source = 1; // Index into blocks.
   uint64 target = 2; // Index into blocks.
-  string stream_name = 3;
-  optional double sample_rate_hz = 4; // Absent when unknown.
+  StreamInfo stream_info = 3; // Absent if metadata is unavailable.
 }

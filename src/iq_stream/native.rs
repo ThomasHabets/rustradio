@@ -20,6 +20,19 @@ use super::{
     limits_valid, proto,
 };
 
+fn stream_info(
+    info: &crate::stream::StreamInfo,
+    encoding: Option<proto::Encoding>,
+) -> proto::StreamInfo {
+    proto::StreamInfo {
+        name: info.name(),
+        messages: info.messages,
+        sample_rate_hz: info.sample_rate_hz,
+        ended: info.ended,
+        encoding,
+    }
+}
+
 /// Registry and shared HTTP/1 WebSocket + HTTP/2 gRPC server.
 ///
 /// Enable automatic observation or register sinks before starting graphs.
@@ -87,8 +100,11 @@ impl IqServer {
                 .map(|connection| proto::GraphConnection {
                     source: connection.source as u64,
                     target: connection.target as u64,
-                    stream_name: connection.stream_name,
-                    sample_rate_hz: connection.sample_rate_hz,
+                    stream_info: connection.stream_info.as_ref().map(|info| {
+                        let encoding = crate::stream_registry::registered_kind(info.id)
+                            .and_then(super::observer::encoding);
+                        stream_info(info, encoding)
+                    }),
                 })
                 .collect(),
         };
@@ -127,13 +143,7 @@ impl IqServer {
                         return None;
                     }
                     Some((
-                        proto::StreamInfo {
-                            name: info.name(),
-                            messages: info.messages,
-                            sample_rate_hz: info.sample_rate_hz,
-                            ended: info.ended,
-                            encoding: Some(encoding),
-                        },
+                        stream_info(&info, Some(encoding)),
                         Some((info.id, metadata.kind)),
                     ))
                 })
@@ -1150,9 +1160,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(0, 1), (0, 2), (1, 2), (2, 3), (1, 4)]
         );
-        assert_eq!(snapshot.connections[0].stream_name, busy_name);
-        assert_eq!(snapshot.connections[0].sample_rate_hz, Some(48000.0));
-        assert_eq!(snapshot.connections[1].stream_name, packet_name);
+        assert_eq!(
+            snapshot.connections[0].stream_info,
+            Some(proto::StreamInfo {
+                name: busy_name,
+                messages: false,
+                sample_rate_hz: Some(48000.0),
+                ended: false,
+                encoding: Some(u8::encoding()),
+            })
+        );
+        assert_eq!(
+            snapshot.connections[1].stream_info,
+            Some(proto::StreamInfo {
+                name: packet_name,
+                messages: true,
+                sample_rate_hz: None,
+                ended: false,
+                encoding: None,
+            })
+        );
 
         // Re-register with the optional ports absent.
         let (_input_tx, input) = new_nocopy_stream();
@@ -1170,8 +1197,11 @@ mod tests {
             [proto::GraphConnection {
                 source: 0,
                 target: 1,
-                stream_name: packet_name,
-                sample_rate_hz: None,
+                stream_info: Some(proto::StreamInfo {
+                    name: packet_name,
+                    messages: true,
+                    ..Default::default()
+                }),
             }]
         );
 

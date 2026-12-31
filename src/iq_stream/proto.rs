@@ -388,10 +388,8 @@ pub struct GraphConnection {
     pub source: u64,
     #[prost(uint64, tag = "2")]
     pub target: u64,
-    #[prost(string, tag = "3")]
-    pub stream_name: String,
-    #[prost(double, optional, tag = "4")]
-    pub sample_rate_hz: Option<f64>,
+    #[prost(message, optional, tag = "3")]
+    pub stream_info: Option<StreamInfo>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::prost::Enumeration)]

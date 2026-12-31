@@ -31,13 +31,17 @@ fn write_dot(
         writeln!(out, "];")?;
     }
     for edge in &graph.connections {
-        write!(out, "  b{} -> b{} [label=", edge.source, edge.target)?;
-        if let Some(rate) = edge.sample_rate_hz {
-            write_label(&mut out, &format!("{}\n{rate} Hz", edge.stream_name))?;
-        } else {
-            write_label(&mut out, &edge.stream_name)?;
+        write!(out, "  b{} -> b{}", edge.source, edge.target)?;
+        if let Some(info) = &edge.stream_info {
+            write!(out, " [label=")?;
+            if let Some(rate) = info.sample_rate_hz {
+                write_label(&mut out, &format!("{}\n{rate} Hz", info.name))?;
+            } else {
+                write_label(&mut out, &info.name)?;
+            }
+            write!(out, "]")?;
         }
-        writeln!(out, "];")?;
+        writeln!(out, ";")?;
     }
     writeln!(out, "}}")
 }
@@ -79,7 +83,7 @@ fn main() {}
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use rustradio::iq_stream::proto::{GetGraphResponse, GraphConnection};
+    use rustradio::iq_stream::proto::{GetGraphResponse, GraphConnection, StreamInfo};
 
     #[test]
     fn escapes_labels_and_preserves_parallel_edges() -> io::Result<()> {
@@ -89,14 +93,24 @@ mod tests {
                 GraphConnection {
                     source: 0,
                     target: 1,
-                    stream_name: r"literal \N".into(),
-                    sample_rate_hz: Some(48000.0),
+                    stream_info: Some(StreamInfo {
+                        name: r"literal \N".into(),
+                        sample_rate_hz: Some(48000.0),
+                        ..Default::default()
+                    }),
                 },
                 GraphConnection {
                     source: 0,
                     target: 1,
-                    stream_name: "second".into(),
-                    sample_rate_hz: None,
+                    stream_info: Some(StreamInfo {
+                        name: "second".into(),
+                        ..Default::default()
+                    }),
+                },
+                GraphConnection {
+                    source: 1,
+                    target: 0,
+                    stream_info: None,
                 },
             ],
         };
@@ -110,6 +124,7 @@ mod tests {
   b1 [label="sink"];
   b0 -> b1 [label="literal \\N\n48000 Hz"];
   b0 -> b1 [label="second"];
+  b1 -> b0;
 }
 "#
         );

@@ -73,6 +73,14 @@ pub(crate) fn registered() -> Vec<Arc<Metadata>> {
         .collect()
 }
 
+#[cfg(all(feature = "unstable", not(target_arch = "wasm32")))]
+pub(crate) fn registered_kind(id: usize) -> Option<crate::stream_observer::Kind> {
+    let registry = registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    registry.get(&id)?.0.upgrade().map(|metadata| metadata.kind)
+}
+
 // Transport adapters use this to attach callbacks without retaining sample
 // storage. A mismatched item type is rejected by the checked downcast.
 #[cfg_attr(not(test), allow(dead_code))]

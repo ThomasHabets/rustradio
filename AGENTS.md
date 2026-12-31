@@ -2,6 +2,7 @@
 
 * If an API is changed, don't reference how it changed or how it used to be, in
   comments or documentation.
+* Get confirmation from the user before breaking semver-checks
 
 ## Working as intended
 

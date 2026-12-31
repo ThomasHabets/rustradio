@@ -50,12 +50,6 @@ fn inspect(
     if depth > 256 {
         return Err(err("protobuf recursion limit"));
     }
-    if schema == STREAM_INFO {
-        budget.nodes += 1;
-        if budget.nodes > 4096 {
-            return Err(err("IQ catalog entry limit"));
-        }
-    }
     let tags = tags + usize::from(schema == TAG_VALUE);
     if tags > 32 {
         return Err(err("IQ tag nesting limit"));
@@ -116,7 +110,13 @@ fn inspect(
             .filter(|&end| end <= bytes.len())
             .ok_or_else(|| err("truncated protobuf field"))?;
         if let Some(index) = field {
-            let nested = fields[index].1;
+            let (_, nested, repeated, _) = fields[index];
+            if nested == STREAM_INFO && repeated {
+                budget.nodes += 1;
+                if budget.nodes > 4096 {
+                    return Err(err("IQ catalog entry limit"));
+                }
+            }
             if nested == TAG {
                 tag_count += 1;
                 if tag_count > 4096 {

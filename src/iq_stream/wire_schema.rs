@@ -115,12 +115,7 @@ pub(super) const SCHEMA: &[&[(u32, usize, bool, u8)]] = &[
     ], // StreamInfo
     &[],                                   // GetGraphRequest
     &[(1, 0, true, 0), (2, 33, true, 0)],  // GetGraphResponse
-    &[
-        (1, 0, false, 0),
-        (2, 0, false, 0),
-        (3, 0, false, 0),
-        (4, 0, false, 0),
-    ], // GraphConnection
+    &[(1, 0, false, 0), (2, 0, false, 0), (3, 30, false, 0)], // GraphConnection
     &[(1, 0, false, 0), (2, 0, false, 0)], // Timestamp
 ];
 pub(super) const CLIENT_MESSAGE: usize = 1;
