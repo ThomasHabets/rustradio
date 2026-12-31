@@ -22,15 +22,7 @@ impl Metadata {
         registry.streams.retain(|_, (m, _)| m.strong_count() > 0);
         let ret = Arc::new(Self {
             kind: Kind::of::<T>(messages),
-            info: Mutex::new(StreamInfo {
-                id,
-                name: format!("stream-{id}"),
-                named: false,
-                sample_type: std::any::type_name::<T>().into(),
-                messages,
-                sample_rate_hz: None,
-                ended: false,
-            }),
+            info: Mutex::new(StreamInfo::new::<T>(id, messages)),
         });
         registry.streams.insert(id, (Arc::downgrade(&ret), None));
         ret
@@ -46,18 +38,30 @@ impl Metadata {
             entry.1 = Some(Arc::downgrade(&control));
         }
     }
+    #[must_use]
     pub fn info(&self) -> StreamInfo {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+    #[must_use]
     pub fn name(&self) -> String {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .name()
+            .to_string()
     }
+    #[must_use]
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        self.info
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .name()
+            == name
+    }
+
     pub fn set_name(&self, requested: impl Into<String>) {
         self.assign_name(requested.into(), true);
     }
@@ -76,10 +80,10 @@ impl Metadata {
                 .info
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !explicit && info.named {
+            if !explicit && info.named() {
                 return;
             }
-            info.id
+            info.id()
         };
         let mut name = requested.clone();
         let mut suffix = 0;
@@ -95,14 +99,14 @@ impl Metadata {
             .info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        info.name = name;
-        info.named = explicit;
+        info.set_name(name, explicit);
     }
+    #[must_use]
     pub fn sample_rate(&self) -> Option<f64> {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sample_rate_hz
+            .sample_rate_hz()
     }
     pub fn set_sample_rate(&self, rate: f64) -> crate::Result<()> {
         if !rate.is_finite() || rate <= 0.0 {
@@ -111,7 +115,7 @@ impl Metadata {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sample_rate_hz = Some(rate);
+            .set_sample_rate(rate);
         Ok(())
     }
     /// Mark completion once the producer and any outstanding write window close.
@@ -119,15 +123,16 @@ impl Metadata {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .ended = true;
+            .set_ended();
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn ended(&self) -> bool {
         self.info
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .ended
+            .ended()
     }
 }
 
@@ -145,15 +150,15 @@ mod tests {
 
         first.set_auto_name(automatic.clone());
         assert_eq!(first.name(), automatic);
-        assert!(!first.info().named);
+        assert!(!first.info().named());
         first.set_name(&explicit);
-        assert!(first.info().named);
+        assert!(first.info().named());
 
         second.set_auto_name(automatic.clone());
         assert_eq!(second.name(), automatic);
 
         first.set_auto_name(automatic);
-        assert!(first.info().named);
+        assert!(first.info().named());
         assert_eq!(first.name(), explicit);
     }
 
@@ -165,9 +170,9 @@ mod tests {
         let requested = format!("stream-{second_id}");
         first.set_name(&requested);
         assert_eq!(first.name(), format!("{requested}-{first_id}"));
-        assert!(first.info().named);
+        assert!(first.info().named());
         let second = Metadata::new::<u8>(second_id, false);
         assert_eq!(second.name(), requested);
-        assert!(!second.info().named);
+        assert!(!second.info().named());
     }
 }

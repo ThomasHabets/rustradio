@@ -10,28 +10,82 @@ use crate::stream_observer::TypedControl;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct StreamInfo {
-    /// Process-wide stream identity, shared by both endpoints.
-    pub id: usize,
-    /// Current name shared by both endpoints.
-    pub name: String,
-    /// Whether the application explicitly named the stream.
-    pub named: bool,
-    /// Rust sample or message type.
-    pub sample_type: String,
-    /// Whether items are individually owned messages rather than copying samples.
-    pub messages: bool,
-    /// Samples (or messages) per second, when known.
-    pub sample_rate_hz: Option<f64>,
-    /// The producer and any outstanding write window have finished.
-    /// Buffered items may still remain for the consumer to read.
-    pub ended: bool,
+    id: usize,
+    name: String,
+    named: bool,
+    sample_type: String,
+    messages: bool,
+    sample_rate_hz: Option<f64>,
+    ended: bool,
 }
 
 impl StreamInfo {
+    pub(crate) fn new<T>(id: usize, messages: bool) -> Self {
+        Self {
+            id,
+            name: format!("stream-{id}"),
+            named: false,
+            sample_type: std::any::type_name::<T>().into(),
+            messages,
+            sample_rate_hz: None,
+            ended: false,
+        }
+    }
+
+    /// Process-wide stream identity, shared by both endpoints.
+    #[must_use]
+    pub fn id(&self) -> usize {
+        self.id
+    }
+
     /// Return the stream's current name.
     #[must_use]
-    pub fn name(&self) -> String {
-        self.name.clone()
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the application explicitly named the stream.
+    #[must_use]
+    pub fn named(&self) -> bool {
+        self.named
+    }
+
+    /// Rust sample or message type.
+    #[must_use]
+    pub fn sample_type(&self) -> &str {
+        &self.sample_type
+    }
+
+    /// Whether items are individually owned messages rather than copying samples.
+    #[must_use]
+    pub fn messages(&self) -> bool {
+        self.messages
+    }
+
+    /// Samples (or messages) per second, when known.
+    #[must_use]
+    pub fn sample_rate_hz(&self) -> Option<f64> {
+        self.sample_rate_hz
+    }
+
+    /// Whether the producer and any outstanding write window have finished.
+    /// Buffered items may still remain for the consumer to read.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.ended
+    }
+
+    pub(crate) fn set_name(&mut self, name: impl Into<String>, named: bool) {
+        self.name = name.into();
+        self.named = named;
+    }
+
+    pub(crate) fn set_sample_rate(&mut self, rate: f64) {
+        self.sample_rate_hz = Some(rate);
+    }
+
+    pub(crate) fn set_ended(&mut self) {
+        self.ended = true;
     }
 }
 
@@ -57,7 +111,7 @@ impl Registry {
             .get(name)
             .is_some_and(|name| name.strong_count() > 0)
             || self.streams.iter().any(|(&id, (metadata, _))| {
-                Some(id) != stream_id && metadata.upgrade().is_some_and(|m| m.name() == name)
+                Some(id) != stream_id && metadata.upgrade().is_some_and(|m| m.has_name(name))
             })
     }
 }

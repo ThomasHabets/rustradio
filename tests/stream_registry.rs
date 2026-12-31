@@ -11,34 +11,34 @@ fn inventory_tracks_metadata_updates_and_completion() -> Result<()> {
     let (writer, reader) = new_stream::<f32>()?;
     let name = reader.name();
     let original = info(&name);
-    assert!(!original.named);
-    assert_eq!(original.id, writer.id());
-    assert_eq!(original.name(), format!("stream-{}", original.id));
+    assert!(!original.named());
+    assert_eq!(original.id(), writer.id());
+    assert_eq!(original.name(), format!("stream-{}", original.id()));
     let json = serde_json::to_value(&original)?;
-    assert_eq!(json["id"], original.id);
+    assert_eq!(json["id"], original.id());
     assert_eq!(json["name"], name);
     assert_eq!(json["named"], false);
-    assert!(!original.messages);
-    assert!(!original.ended);
-    assert_eq!(original.sample_rate_hz, None);
-    assert_eq!(original.sample_type, std::any::type_name::<f32>());
+    assert!(!original.messages());
+    assert!(!original.ended());
+    assert_eq!(original.sample_rate_hz(), None);
+    assert_eq!(original.sample_type(), std::any::type_name::<f32>());
 
     let writer = writer.with_name("");
-    assert!(!info(&name).named);
+    assert!(!info(&name).named());
     let writer = writer.with_name(&name).with_sample_rate(48_000.)?;
-    assert!(info(&name).named);
-    assert_eq!(info(&name).sample_rate_hz, Some(48_000.));
+    assert!(info(&name).named());
+    assert_eq!(info(&name).sample_rate_hz(), Some(48_000.));
     let reader = reader.with_sample_rate(96_000.)?;
-    assert_eq!(info(&name).sample_rate_hz, Some(96_000.));
+    assert_eq!(info(&name).sample_rate_hz(), Some(96_000.));
     let renamed = format!("inventory-{name}");
     let writer = writer.with_name(&renamed);
     assert!(!streams().iter().any(|s| s.name() == name));
     assert_eq!(reader.name(), renamed);
     let writer = writer.with_name("");
-    assert!(info(&renamed).named);
-    assert_eq!(info(&renamed).id, original.id);
+    assert!(info(&renamed).named());
+    assert_eq!(info(&renamed).id(), original.id());
     drop(writer);
-    assert!(info(&renamed).ended);
+    assert!(info(&renamed).ended());
     assert!(reader.eof());
     drop(reader);
     assert!(!streams().iter().any(|s| s.name() == renamed));
@@ -54,14 +54,14 @@ fn inventory_lifetime_follows_outstanding_windows() -> Result<()> {
     let mut writing = writer.write_buf()?;
     writing.fill_from_slice(&[7]);
     drop(writer);
-    assert!(!info(&name).ended);
+    assert!(!info(&name).ended());
     writing.produce(1, &[]);
-    assert!(info(&name).ended);
+    assert!(info(&name).ended());
     assert!(!reader.eof());
     let reading = reader.read_buf()?;
     assert_eq!(reading.slice(), &[7]);
     drop(reader);
-    assert!(info(&name).ended);
+    assert!(info(&name).ended());
     drop(reading);
     assert!(!streams().iter().any(|s| s.name() == name));
     Ok(())
@@ -74,12 +74,12 @@ fn inventory_includes_custom_message_types_without_retaining_them() {
     let (writer, reader) = new_nocopy_stream::<Arc<String>>();
     let name = reader.name();
     let entry = info(&name);
-    assert!(entry.messages);
-    assert_eq!(entry.sample_type, std::any::type_name::<Arc<String>>());
+    assert!(entry.messages());
+    assert_eq!(entry.sample_type(), std::any::type_name::<Arc<String>>());
     writer.push(value.clone(), []);
     assert_eq!(Arc::strong_count(&value), 2);
     drop(writer);
-    assert!(info(&name).ended);
+    assert!(info(&name).ended());
     assert!(!reader.eof());
     drop(reader);
     assert_eq!(Arc::strong_count(&value), 1);
@@ -121,7 +121,7 @@ fn concurrent_names_remain_unique_and_inventory_is_sorted() -> Result<()> {
             .iter()
             .find(|s| s.name() == reader.name())
             .unwrap();
-        assert!(entry.named);
+        assert!(entry.named());
     }
     Ok(())
 }

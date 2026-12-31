@@ -25,10 +25,10 @@ fn stream_info(
     encoding: Option<proto::Encoding>,
 ) -> proto::StreamInfo {
     proto::StreamInfo {
-        name: info.name(),
-        messages: info.messages,
-        sample_rate_hz: info.sample_rate_hz,
-        ended: info.ended,
+        name: info.name().to_owned(),
+        messages: info.messages(),
+        sample_rate_hz: info.sample_rate_hz(),
+        ended: info.ended(),
         encoding,
     }
 }
@@ -101,7 +101,7 @@ impl IqServer {
                     source: connection.source as u64,
                     target: connection.target as u64,
                     stream_info: connection.stream_info.as_ref().map(|info| {
-                        let encoding = crate::stream_registry::registered_kind(info.id)
+                        let encoding = crate::stream_registry::registered_kind(info.id())
                             .and_then(super::observer::encoding);
                         stream_info(info, encoding)
                     }),
@@ -139,10 +139,10 @@ impl IqServer {
                 .into_iter()
                 .filter_map(|(info, kind)| {
                     let encoding = super::observer::encoding(kind)?;
-                    if automatic == AutomaticStreams::Named as u8 && !info.named {
+                    if automatic == AutomaticStreams::Named as u8 && !info.named() {
                         return None;
                     }
-                    Some((stream_info(&info, Some(encoding)), Some((info.id, kind))))
+                    Some((stream_info(&info, Some(encoding)), Some((info.id(), kind))))
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -399,7 +399,7 @@ impl IqServer {
                     resource: super::sink::new_resource(
                         proto::StreamDescription {
                             encoding: Some(encoding),
-                            sample_rate_hz: info.sample_rate_hz.unwrap_or(0.0),
+                            sample_rate_hz: info.sample_rate_hz().unwrap_or(0.0),
                             source_id: name.clone(),
                             tag_kinds: super::TAG_KINDS.to_vec(),
                             ..Default::default()
@@ -422,7 +422,7 @@ impl IqServer {
                     state.description.source_id = name.clone();
                     state.position = position;
                     state.eof = ended;
-                    state.description.sample_rate_hz = info.sample_rate_hz.unwrap_or(0.0);
+                    state.description.sample_rate_hz = info.sample_rate_hz().unwrap_or(0.0);
                 }
             }
             let opened = Self::open_resource(

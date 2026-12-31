@@ -43,7 +43,7 @@ impl GraphTopology {
         }
         let streams: std::collections::HashMap<_, _> = crate::stream_registry::streams()
             .into_iter()
-            .map(|info| (info.id, info))
+            .map(|info| (info.id(), info))
             .collect();
         for (id, target) in inputs {
             if let Some(&source) = producers.get(&id) {

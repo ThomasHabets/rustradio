@@ -310,13 +310,13 @@ mod tests {
             .into_iter()
             .find(|s| s.name() == reader.name())
             .unwrap();
-        assert!(lookup::<u64>(info.id).is_none());
+        assert!(lookup::<u64>(info.id()).is_none());
         let (_writer, reader) = new_nocopy_stream::<std::sync::Arc<String>>();
         let info = streams()
             .into_iter()
             .find(|s| s.name() == reader.name())
             .unwrap();
-        assert!(lookup::<std::sync::Arc<String>>(info.id).is_none());
+        assert!(lookup::<std::sync::Arc<String>>(info.id()).is_none());
         Ok(())
     }
 }
