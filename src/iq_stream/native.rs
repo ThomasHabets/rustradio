@@ -265,6 +265,17 @@ impl IqServer {
                     websocket(State(server.clone()), ws, cancel)
                 }
             }))
+            .route("/iq/v1/graph", axum::routing::get({
+                let server = self.clone();
+                move || {
+                    let server = server.clone();
+                    async move {
+                        use axum::http::{StatusCode, header::ACCESS_CONTROL_ALLOW_ORIGIN};
+                        let snapshot = server.graph().map(axum::Json).map_err(|_| StatusCode::NOT_FOUND);
+                        ([(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], snapshot)
+                    }
+                }
+            }))
     }
     /// Serve both transports on one listener until shutdown. Shutdown cancels
     /// sessions; it does not imply successful stream completion.
@@ -1054,10 +1065,19 @@ mod tests {
         use crate::blocks::{KissDecode, KissEncode, NCNullSink, NullSink, Tee};
         use crate::graph::{Graph, GraphBuildExt};
         use crate::stream::new_nocopy_stream;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let server = IqServer::new();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let uri = format!("http://{}", listener.local_addr()?);
+        let address = listener.local_addr()?;
+        let uri = format!("http://{address}");
+        let http_graph = || async {
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            socket.write_all(b"GET /iq/v1/graph HTTP/1.1\r\nHost: localhost\r\nOrigin: https://example.com\r\nConnection: close\r\n\r\n").await.unwrap();
+            let mut response = String::new();
+            socket.read_to_string(&mut response).await.unwrap();
+            response
+        };
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let serving = {
             let server = server.clone();
@@ -1072,6 +1092,9 @@ mod tests {
 
         let error = get_graph(&uri).await.unwrap_err();
         assert!(error.to_string().contains("no graph registered"));
+        let response = http_graph().await;
+        assert!(response.starts_with("HTTP/1.1 404"));
+        assert!(response.contains("\r\naccess-control-allow-origin: *\r\n"));
 
         let (_input_tx, input) = new_nocopy_stream();
         let (mut decode, packets) = KissDecode::new(input);
@@ -1096,6 +1119,18 @@ mod tests {
         assert!(server.streams().is_empty());
 
         let snapshot = get_graph(&uri).await?;
+        let response = http_graph().await;
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200"));
+        assert!(
+            headers
+                .lines()
+                .any(|line| line == "access-control-allow-origin: *")
+        );
+        assert_eq!(
+            serde_json::from_str::<proto::GetGraphResponse>(body)?,
+            snapshot
+        );
         assert_eq!(
             snapshot.blocks,
             [

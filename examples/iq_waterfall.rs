@@ -32,6 +32,7 @@ async fn main() -> rustradio::Result<()> {
     let mut graph = Graph::new();
     graph.add(source);
     graph.add(sink);
+    server.register_graph(&graph)?;
     let cancel = graph.cancel_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:50051").await?;
     println!("I/Q waterfall: 127.0.0.1:50051, source iq, blocking, 48000 samples/s");

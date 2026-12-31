@@ -374,7 +374,7 @@ pub struct StreamInfo {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetGraphRequest {}
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message, ::serde::Serialize, ::serde::Deserialize)]
 pub struct GetGraphResponse {
     #[prost(string, repeated, tag = "1")]
     pub blocks: Vec<String>,
@@ -382,7 +382,7 @@ pub struct GetGraphResponse {
     pub connections: Vec<GraphConnection>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message, ::serde::Serialize, ::serde::Deserialize)]
 pub struct GraphConnection {
     #[prost(uint64, tag = "1")]
     pub source: u64,

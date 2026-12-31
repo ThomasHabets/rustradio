@@ -884,6 +884,9 @@ Applications can call `server.register_graph(&graph)?` after adding all blocks
 and before starting the graph. The unary gRPC `GetGraph` RPC returns that
 snapshot, independently of which streams allow downloads. Each connection
 includes its sample rate when known, and the DOT exporter shows it on the edge.
+Browser clients can fetch the same snapshot as JSON at `GET /iq/v1/graph`.
+The endpoint allows cross-origin reads and returns HTTP 404 when no graph is
+registered.
 The `Block` derive macro generates the `BlockMetadata` implementation and
 reports ports marked with `#[rustradio(in)]` or `#[rustradio(out)]`. To customize
 the displayed block name, use `#[rustradio(custom_name)]` and define
