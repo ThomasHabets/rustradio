@@ -18,7 +18,6 @@ Also see README for things needed before 1.0.
 * Unify completion semantics across schedulers. Native Graph uses eof() ||
   closed; WasmGraph uses eof() && closed. Define the
   lifecycle contract before freezing that API.
-* Fix FFT filter: split complex and float. It's too complex.
 * Make Tee use Vec<dst>
 * Support WaitForStream on multiple streams?
 * Provide a faster path `Map::keep_tags`, to avoid Tag copying.
