@@ -391,23 +391,20 @@ impl<T: Engine> Block for FftFilter<T> {
 
 /// FFT filter for float values.
 ///
-/// Works just like [`FftFilter`], but for Float input, output, and taps.
-///
-/// In fact, the current implementation of `FftFilterFloat` is just
-/// `FftFilter` hiding under a trenchcoat. Counter intuitively
-/// therefore, this Float version of the `FftFilter` has a little worse
-/// performance than the Complex filter.
+/// Processes real samples with overlap-add using an FFT engine.
 #[derive(rustradio_macros::Block)]
 #[rustradio(crate)]
 pub struct FftFilterFloat<T: Engine> {
-    complex: FftFilter<T>,
+    buf: Vec<Complex>,
+    tags: Vec<Tag>,
+    nsamples: usize,
+    fft_size: usize,
+    tail: Box<[Complex]>,
+    engine: T,
     #[rustradio(in)]
     src: ReadStream<Float>,
     #[rustradio(out, sample_rate = "self.src.sample_rate()")]
     dst: WriteStream<Float>,
-    #[rustradio(out, sample_rate = "self.src.sample_rate()")]
-    inner_in: WriteStream<Complex>,
-    inner_out: ReadStream<Complex>,
 }
 
 #[cfg(feature = "fftw")]
@@ -441,72 +438,103 @@ impl<T: Engine> FftFilterFloat<T> {
     ///
     /// Use `new()` if to make your application code engine agnostic.
     pub fn new_engine(src: ReadStream<Float>, engine: T) -> Result<(Self, ReadStream<Float>)> {
-        let (inner_in, r) = crate::stream::new_stream()?;
-        assert_eq!(inner_in.id(), r.id(), "{}", inner_in.id() - r.id());
-        let (complex, inner_out) = FftFilter::new_engine(r, engine)?;
+        let tap_len = engine.tap_len();
+        let fft_size = calc_fft_size(tap_len)?;
+        let nsamples = fft_size - tap_len;
         let (dst, dr) = crate::stream::new_stream()?;
+        if nsamples > dr.capacity() {
+            return Err(crate::Error::msg(
+                "FFT filter batch exceeds output stream capacity",
+            ));
+        }
         let block = Self {
-            complex,
             src,
             dst,
-            inner_in,
-            inner_out,
+            fft_size,
+            nsamples,
+            engine,
+            buf: Vec::with_capacity(fft_size),
+            tail: vec![Complex::default(); tap_len].into_boxed_slice(),
+            tags: Vec::new(),
         }
         .with_output_metadata();
-        // The internal transform inherits the rate from the initialized bridge.
-        block.complex.init_output_metadata();
         Ok((block, dr))
     }
 }
 
 impl<T: Engine> Block for FftFilterFloat<T> {
     fn work(&mut self) -> Result<BlockRet<'_>> {
-        // Convert input to Complex.
-        {
-            let outer_in = self.src.read_buf()?;
-            let mut inner_to = self.inner_in.write_buf()?;
-            let n = std::cmp::min(outer_in.len(), inner_to.len());
-            let o = inner_to.slice();
-            for (i, samp) in outer_in.iter().take(n).enumerate() {
-                o[i] = Complex::new(*samp, 0.0);
-            }
-            inner_to.produce(n, outer_in.consume(n));
+        let mut output = self.dst.write_buf()?;
+        if output.len() < self.nsamples {
+            return Ok(BlockRet::WaitForStream(&self.dst, self.nsamples));
         }
-
-        // Run Complex FftFilter.
-        // TODO: if fft work function fails, for some reason, then samples are
-        // lost.
-        let ret = self.complex.work()?;
-
-        // Replicate stream write.
-        {
-            let inner_from = self.inner_out.read_buf()?;
-            let mut outer_to = self.dst.write_buf()?;
-            let n = std::cmp::min(inner_from.len(), outer_to.len());
-            if n == 0 && !inner_from.is_empty() {
-                return Ok(BlockRet::WaitForStream(&self.dst, 1));
+        // Keep one snapshot for all FFT rounds that fit. In particular, WASM
+        // read_buf() copies the unread window, so checking it out per round
+        // would repeatedly copy the unprocessed suffix.
+        let input = self.src.read_buf()?;
+        let buffered = self.buf.len();
+        let mut consumed = 0;
+        let mut produced = 0;
+        let output_len = output.len();
+        let wait_for_output;
+        loop {
+            if output_len - produced < self.nsamples {
+                wait_for_output = true;
+                break;
             }
-            let o = outer_to.slice();
-            for (i, samp) in inner_from.iter().take(n).enumerate() {
-                o[i] = samp.re;
+            let add = (input.len() - consumed).min(self.nsamples - self.buf.len());
+            self.buf.extend(
+                input.slice()[consumed..consumed + add]
+                    .iter()
+                    .map(|&sample| Complex::new(sample, 0.0)),
+            );
+            consumed += add;
+            if self.buf.len() < self.nsamples {
+                wait_for_output = false;
+                break;
             }
-            outer_to.produce(n, inner_from.consume(n));
+
+            self.buf.resize(self.fft_size, Complex::default());
+            self.engine.run(&mut self.buf)?;
+
+            // Add overlapping tail.
+            for (i, t) in self.tail.iter().enumerate() {
+                self.buf[i] = self.buf[i].algebraic_add(*t);
+            }
+            for (dst, sample) in output.slice()[produced..produced + self.nsamples]
+                .iter_mut()
+                .zip(&self.buf[..self.nsamples])
+            {
+                *dst = sample.re;
+            }
+
+            produced += self.nsamples;
+
+            self.tail
+                .copy_from_slice(&self.buf[self.nsamples..self.fft_size]);
+            self.buf.clear();
         }
-
-        // Replace the inner stream wait with an outer stream wait.
-
-        Ok(match ret {
-            BlockRet::WaitForStream(stream, need) => match stream.id() {
-                v if v == self.inner_in.id() => BlockRet::WaitForStream(&self.src, need),
-                v if v == self.inner_out.id() => BlockRet::WaitForStream(&self.dst, need),
-                other => panic!(
-                    "FftFilter WaitForStream({}) is neither in ({}) nor out ({})",
-                    other,
-                    self.inner_in.id(),
-                    self.inner_out.id()
-                ),
-            },
-            other => other,
+        // Previous partial-round tags precede all newly consumed tags.
+        let mut output_tags = if produced == 0 {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.tags)
+        };
+        for mut tag in input.consume(consumed) {
+            let pos = buffered + tag.pos();
+            if pos < produced {
+                tag.set_pos(pos);
+                output_tags.push(tag);
+            } else {
+                tag.set_pos(pos - produced);
+                self.tags.push(tag);
+            }
+        }
+        output.produce(produced, output_tags);
+        Ok(if wait_for_output {
+            BlockRet::WaitForStream(&self.dst, self.nsamples)
+        } else {
+            BlockRet::WaitForStream(&self.src, self.nsamples - self.buf.len())
         })
     }
 }
@@ -539,6 +567,7 @@ mod tests {
         }
         for size in [0, usize::MAX, crate::stream::DEFAULT_STREAM_SIZE] {
             assert!(FftFilter::new_engine(ReadStream::from_slice(&[]), Layout(size)).is_err());
+            assert!(FftFilterFloat::new_engine(ReadStream::from_slice(&[]), Layout(size)).is_err());
         }
     }
 
@@ -584,6 +613,17 @@ mod tests {
                 Err(crate::Error::msg("test FFT backend failure"))
             }
         }
+        let (mut float, out) =
+            FftFilterFloat::new_engine(ReadStream::from_slice(&[1.0]), FailingEngine)?;
+        assert!(
+            float
+                .work()
+                .unwrap_err()
+                .to_string()
+                .contains("test FFT backend failure")
+        );
+        assert!(out.read_buf()?.is_empty());
+
         let make_filter =
             || FftFilter::new_engine(ReadStream::from_slice(&[Complex::default()]), FailingEngine);
         let (mut filter, out) = make_filter()?;
@@ -793,6 +833,118 @@ mod tests {
         assert_eq!(window.len(), 5);
         assert_eq!(tags, [Tag::new(0, "after", TagValue::Bool(true))]);
         assert_eq!(filter.buf, samples[15..]);
+        assert_eq!(filter.tags, [Tag::new(1, "partial", TagValue::Bool(true))]);
+        Ok(())
+    }
+
+    #[test]
+    fn float_batched_rounds_preserve_partial_input_and_tags() -> Result<()> {
+        use crate::stream::new_stream;
+        let samples: Vec<_> = (0..20).map(|i| i as Float - 7.0).collect();
+        let taps = [0.5, -0.25, 0.125];
+        let (writer, reader) = new_stream()?;
+        let input_id = reader.id();
+        let (mut filter, out) = FftFilterFloat::new(reader, &taps)?;
+        assert_eq!(filter.nsamples, 5);
+        let all_tags = [0, 2, 3, 4, 5, 10, 15, 16, 17, 19]
+            .map(|pos| Tag::new(pos, "sample", TagValue::U64(pos as u64)));
+        let mut actual = Vec::new();
+        let mut actual_tags = Vec::new();
+        // First retain an incomplete round; then run three rounds and retain
+        // another partial round; finally complete it in a subsequent call.
+        for (start, end, expected_output, need) in [(0, 3, 0, 2), (3, 17, 15, 3), (17, 20, 5, 5)] {
+            let tags: Vec<_> = all_tags
+                .iter()
+                .filter(|tag| (start..end).contains(&tag.pos()))
+                .cloned()
+                .map(|mut tag| {
+                    tag.set_pos(tag.pos() - start);
+                    tag
+                })
+                .collect();
+            let mut window = writer.write_buf()?;
+            window.fill_from_slice(&samples[start..end]);
+            window.produce(end - start, &tags);
+            assert!(matches!(filter.work()?, BlockRet::WaitForStream(stream, n)
+                if stream.id() == input_id && n == need));
+            let window = out.read_buf()?;
+            let tags = window.tags().cloned().collect::<Vec<_>>();
+            assert_eq!(window.len(), expected_output);
+            actual_tags.extend(tags.into_iter().map(|mut tag| {
+                tag.set_pos(tag.pos() + actual.len());
+                tag
+            }));
+            actual.extend_from_slice(window.slice());
+            window.consume_discard_tags(expected_output);
+        }
+        assert_eq!(actual_tags, all_tags);
+        for (i, value) in actual.iter().enumerate() {
+            let expected: Float = taps
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j <= i)
+                .map(|(j, tap)| samples[i - j] * tap)
+                .sum();
+            assert!(
+                (*value - expected).abs() < 0.0001,
+                "sample {i}: {value} != {expected}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn float_batched_rounds_respect_output_backpressure() -> Result<()> {
+        use crate::stream::new_stream;
+        let samples: Vec<_> = (0..17).map(|i| i as Float).collect();
+        let (writer, reader) = new_stream()?;
+        let input_id = reader.id();
+        let (mut filter, out) = FftFilterFloat::new(reader, &[1.0, 0.0, 0.0])?;
+        let output_id = out.id();
+        let mut window = writer.write_buf()?;
+        window.fill_from_slice(&samples);
+        window.produce(
+            samples.len(),
+            &[
+                Tag::new(9, "before", TagValue::Bool(true)),
+                Tag::new(10, "after", TagValue::Bool(true)),
+                Tag::new(16, "partial", TagValue::Bool(true)),
+            ],
+        );
+        let mut window = filter.dst.write_buf()?;
+        let prefix = window.len() - 12;
+        window.slice()[..prefix].fill(0.0);
+        window.produce(prefix, &[]);
+        assert!(matches!(filter.work()?, BlockRet::WaitForStream(stream, 5)
+            if stream.id() == output_id));
+        assert!(filter.buf.is_empty());
+        let window = filter.src.read_buf()?;
+        let tags = window.tags().cloned().collect::<Vec<_>>();
+        assert_eq!(window.slice(), &samples[10..]);
+        assert_eq!(tags[0].pos(), 0);
+        drop(window);
+        let window = out.read_buf()?;
+        let tags = window.tags().cloned().collect::<Vec<_>>();
+        assert_eq!(window.len(), prefix + 10);
+        for (actual, expected) in window.slice()[prefix..].iter().zip(&samples[..10]) {
+            assert!((*actual - *expected).abs() < 0.0001);
+        }
+        assert_eq!(tags, [Tag::new(prefix + 9, "before", TagValue::Bool(true))]);
+        window.consume_discard_tags(prefix + 10);
+        assert!(matches!(filter.work()?, BlockRet::WaitForStream(stream, 3)
+            if stream.id() == input_id));
+        let window = out.read_buf()?;
+        let tags = window.tags().cloned().collect::<Vec<_>>();
+        assert_eq!(window.len(), 5);
+        assert_eq!(tags, [Tag::new(0, "after", TagValue::Bool(true))]);
+        assert_eq!(
+            filter
+                .buf
+                .iter()
+                .map(|sample| sample.re)
+                .collect::<Vec<_>>(),
+            samples[15..]
+        );
         assert_eq!(filter.tags, [Tag::new(1, "partial", TagValue::Bool(true))]);
         Ok(())
     }

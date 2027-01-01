@@ -150,19 +150,21 @@ fn optional_output_initialization_preserves_existing_overrides() -> Result<()> {
 }
 
 #[test]
-fn wrapper_initializes_internal_streams() -> Result<()> {
+fn float_fft_uses_only_its_external_ports() -> Result<()> {
+    use rustradio::block::BlockMetadata;
+
     let (_tx, input) = new_stream::<Float>()?;
-    let (_block, output) = FftFilterFloat::new(input.with_sample_rate(48_000.)?, &[1.0])?;
+    let input_id = input.id();
+    let (block, output) = FftFilterFloat::new(input.with_sample_rate(48_000.)?, &[1.0])?;
     assert_eq!(output.sample_rate(), Some(48_000.));
-    let internal = streams()
-        .into_iter()
-        .filter(|s| {
-            s.name().starts_with("auto/FftFilterFloat/inner_in")
-                || s.name().starts_with("auto/FftFilter/dst")
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(internal.len(), 2);
-    assert!(internal.iter().all(|s| s.sample_rate_hz() == Some(48_000.)));
+    assert!(output.name().starts_with("auto/FftFilterFloat/dst"));
+    assert_eq!(block.input_stream_ids(), [input_id]);
+    assert_eq!(block.output_stream_ids(), [output.id()]);
+    assert!(
+        !streams()
+            .iter()
+            .any(|s| s.name().starts_with("auto/FftFilterFloat/inner_in"))
+    );
     Ok(())
 }
 
