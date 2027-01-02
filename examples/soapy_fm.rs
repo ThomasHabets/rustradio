@@ -20,13 +20,9 @@ struct Opt {
     #[arg(short)]
     output: std::path::PathBuf,
 
-    // Unused if soapysdr feature not enabled.
-    #[allow(dead_code)]
     #[arg(long = "freq", default_value = "100000000")]
     freq: u64,
 
-    // Unused if soapysdr feature not enabled.
-    #[allow(dead_code)]
     #[arg(long = "gain", default_value_t = 0.2)]
     gain: f32,
 
