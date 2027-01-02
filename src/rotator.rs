@@ -123,6 +123,38 @@ mod tests {
     }
 
     #[test]
+    fn frequency_shift_adds_to_input_tone_frequency() -> Result<()> {
+        let one = Complex::new(1.0, 0.0);
+        let i = Complex::new(0.0, 1.0);
+        // A +2 Hz tone sampled at 8 Hz advances by a quarter turn per sample.
+        let samples = [one, i, -one, -i].repeat(4);
+
+        for (shift, expected_cycle) in [(-2.0, [one; 4]), (2.0, [one, -one, one, -one])] {
+            let (writer, input) = new_stream()?;
+            let (mut rotator, output) = Rotator::new(input, 8.0, shift)?;
+            let mut window = writer.write_buf()?;
+            window.fill_from_slice(&samples);
+            window.produce(samples.len(), &[]);
+            rotator.work()?;
+
+            let window = output.read_buf()?;
+            assert_eq!(window.len(), samples.len());
+            // The expected output frequencies are DC and Nyquist, respectively.
+            for (n, (&actual, expected)) in window
+                .iter()
+                .zip(expected_cycle.into_iter().cycle())
+                .enumerate()
+            {
+                assert!(
+                    (actual - expected).norm() < 1e-6,
+                    "shift {shift} Hz, sample {n}: expected {expected}, got {actual}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn output_backpressure_preserves_input_and_phase() -> Result<()> {
         let (writer, input) = new_stream()?;
         let (mut rotator, output) = Rotator::new(input, 8.0, 2.0)?;
