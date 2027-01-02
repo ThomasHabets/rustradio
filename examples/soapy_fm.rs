@@ -23,6 +23,9 @@ struct Opt {
     #[arg(long = "freq", default_value = "100000000")]
     freq: u64,
 
+    #[arg(long, value_parser = rustradio::parse_frequency, default_value = "200k")]
+    offset: f64,
+
     #[arg(long = "gain", default_value_t = 0.2)]
     gain: f32,
 
@@ -51,10 +54,16 @@ pub fn main() -> Result<()> {
     let prev = blockchain![
         g,
         prev,
-        SoapySdrSource::builder(&dev, opt.freq as f64, samp_rate as f64)
+        SoapySdrSource::builder(&dev, opt.freq as f64 - opt.offset, samp_rate as f64)
             .igain(opt.gain as f64)?
-            .build()?
+            .build()?,
     ];
+
+    let prev = if opt.offset == 0.0 {
+        prev
+    } else {
+        blockchain![g, prev, Rotator::new(prev, samp_rate, -opt.offset as f32)?]
+    };
 
     // Filter.
     let taps = rustradio::fir::low_pass_complex(
